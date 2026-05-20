@@ -1,0 +1,485 @@
+\documentclass[a4paper]{article}
+\usepackage[UTF8, fontset=windows]{ctex}
+\usepackage{geometry}
+\geometry{left=2cm, right=2cm, top=2cm, bottom=2cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{setspace}
+\usepackage{fontspec}
+\usepackage{indentfirst}
+\usepackage{enumitem}
+
+% 设置英文字体为Times New Roman
+\setmainfont{Times New Roman}
+
+% 字号定义
+\newcommand{\sihao}{\fontsize{14bp}{20bp}\selectfont}
+\newcommand{\xiaosi}{\fontsize{12bp}{18bp}\selectfont}
+\newcommand{\wuhao}{\fontsize{10.5bp}{15.6bp}\selectfont}
+\newcommand{\xiaowu}{\fontsize{9bp}{13bp}\selectfont}
+\newcommand{\liuhao}{\fontsize{7.5bp}{11bp}\selectfont}
+
+% 正文默认五号字，单倍行距，首行缩进2字符
+\renewcommand{\normalsize}{\wuhao}
+\setlength{\parindent}{2em}
+\linespread{1.0}
+
+% 图表标题六号
+\captionsetup{font=scriptsize, labelsep=space}
+\captionsetup[figure]{font=scriptsize}
+\captionsetup[table]{font=scriptsize}
+
+% 节标题格式：黑体四号居中
+\ctexset{
+  section/format = \centering\heiti\sihao,
+  subsection/format = \heiti\xiaosi,
+  subsubsection/format = \heiti\wuhao,
+}
+
+\begin{document}
+
+% 中文标题（黑体，四号，居中）
+\begin{center}
+{\heiti\sihao 基于生物信息学分析的TEK受体酪氨酸激酶在肺癌中的作用及分子对接研究}
+\end{center}
+
+\vspace{6pt}
+
+% 英文标题（Times New Roman，四号，居中，加粗）
+\begin{center}
+{\sihao\bfseries Bioinformatics Analysis of TEK Receptor Tyrosine Kinase in Lung Cancer and Molecular Docking Study}
+\end{center}
+
+\vspace{12pt}
+
+% 摘要（宋体小五号，单倍行距）
+{\xiaowu\songti\setstretch{1.0}
+\noindent\textbf{摘要：}本研究基于GEO公共数据库中GSE10072肺腺癌基因表达数据集，综合运用limma差异表达分析、STRING蛋白质互作网络构建与Cytoscape拓扑分析、Clustal Omega多物种多序列比对以及AutoDock Vina分子对接等生物信息学方法，系统研究TEK受体酪氨酸激酶在肺癌中的表达变化、网络地位、结构保守性及药物可靶向性。结果表明TEK在肺腺癌中显著上调（logFC=2.47，adj.P.Val=2.59$\times10^{-37}$），位于蛋白互作网络核心模块（度值=5）；TEK激酶结构域结合口袋26个残基中24个在五物种间完全保守；分子对接中共晶配体919重对接结合能为$-$13.83 kcal/mol，候选药物Pexmetinib（$-$7.49 kcal/mol）结合亲和力优于Vandetanib（$-$6.705 kcal/mol），可作为潜在TEK抑制剂候选药物。
+
+\noindent\textbf{关键词：}TEK；肺癌；差异表达分析；蛋白质互作网络；多序列比对；分子对接；AutoDock Vina
+}
+
+\vspace{12pt}
+
+% 英文摘要
+{\xiaowu\setstretch{1.0}
+\noindent\textbf{Abstract:} This study systematically investigated the role of TEK receptor tyrosine kinase in lung cancer using bioinformatics approaches including limma differential expression analysis, STRING protein-protein interaction network construction, Clustal Omega multiple sequence alignment, and AutoDock Vina molecular docking based on the GSE10072 lung adenocarcinoma dataset from GEO database. Results showed that TEK was significantly upregulated in lung adenocarcinoma (logFC=2.47, adj.P.Val=2.59$\times10^{-37}$), located in the core interaction module (degree=5). The binding pocket of TEK kinase domain showed 24 out of 26 residues fully conserved across five species. Redocking of co-crystallized ligand 919 yielded binding energy of $-$13.83 kcal/mol, and candidate drug Pexmetinib ($-$7.49 kcal/mol) showed stronger binding affinity than Vandetanib ($-$6.705 kcal/mol).
+
+\noindent\textbf{Keywords:} TEK; lung cancer; differential expression analysis; protein-protein interaction network; multiple sequence alignment; molecular docking; AutoDock Vina
+}
+
+\vspace{16pt}
+
+\section{引言}
+
+肺癌是全球发病率和死亡率最高的恶性肿瘤之一，其中非小细胞肺癌（NSCLC）约占所有肺癌病例的85\%。尽管近年来靶向治疗和免疫治疗取得了显著进展，但肺癌患者的五年生存率仍不足20\%，亟需发现新的治疗靶点和候选药物。
+
+TEK（也称为Tie2）是一种受体酪氨酸激酶，主要在血管内皮细胞中表达，在血管生成、血管稳定性维持和炎症调控中发挥关键作用。TEK通过与其配体Angiopoietin-1/2结合，调控下游PI3K/Akt和MAPK信号通路，参与肿瘤血管新生过程。肿瘤的生长和转移高度依赖于新生血管的形成，TEK/Angiopoietin信号轴在肿瘤微环境中的异常激活已被多项研究证实。因此，TEK可能成为抗血管生成治疗的潜在靶点。
+
+生物信息学方法为系统评估潜在药物靶点提供了高效手段。通过整合基因表达谱分析、蛋白质互作网络、进化保守性分析和分子对接等多层次信息，可以从表达水平、功能网络、结构特征和药物结合能力等多个维度全面评价靶点的可行性。
+
+本研究围绕肺癌相关关键靶点的筛选与验证展开，整体流程按照"公开数据挖掘$\rightarrow$差异基因筛选$\rightarrow$蛋白互作网络构建$\rightarrow$核心靶点确定$\rightarrow$功能注释$\rightarrow$多序列比对$\rightarrow$结构分析$\rightarrow$分子对接$\rightarrow$结果比较"的顺序逐步推进。核心目标是从肺癌表达数据中找到可能具有生物学意义和药物干预价值的核心靶点，并通过结构与对接分析验证其潜在可行性。本研究基于NCBI GEO公共数据库中的GSE10072肺腺癌基因表达数据集，综合运用GEO2R在线分析与R语言后处理、STRING/Cytoscape网络分析、UniProt功能注释、MEGA/Clustal Omega多序列比对、PyMOL结构可视化和AutoDock Vina分子对接等工具，系统评估TEK在肺癌中的表达变化、网络地位、结构保守性及药物可靶向性。
+
+\section{材料与方法}
+
+\subsection{总体研究流程}
+
+本研究的总体技术路线为：首先通过GEO2R在线工具对GSE10072数据集进行差异分析并导出结果表，随后使用R语言对结果进行后处理和筛选；将筛选得到的Top30候选基因导入STRING数据库构建蛋白互作网络，并通过Cytoscape进行可视化和hub基因筛选；在核心节点中选择TEK作为主要研究对象，通过UniProt进行功能注释；从UniProt下载多物种TEK序列进行多序列比对和口袋保守性分析；最后基于PDB结构6MWE，使用PyMOL进行结构可视化，并通过AutoDock Vina完成分子对接验证和候选药物筛选。
+
+\subsection{GEO2R差异分析与数据后处理}
+
+\subsubsection{数据集选择与分组}
+
+在GEO数据库中选择肺癌相关数据集GSE10072，该数据集包含肺腺癌肿瘤样本和正常肺组织样本，使用Affymetrix Human Genome U133A芯片（GPL96平台）检测。通过GEO2R页面进行在线分组，按照样本标题中的"Lung Tumor"和"Normal Lung Tissue"关键词将样本划分为肿瘤组（Tumor）和正常组（Normal）。
+
+\subsubsection{GEO2R在线分析}
+
+在GEO2R页面完成分组后，直接运行差异分析并导出完整结果表\texttt{GSE10072.top.table.tsv}。该文件包含以下关键列：ID（探针编号）、adj.P.Val（BH校正后P值）、P.Value（原始P值）、t（t统计量）、B（B统计量）、logFC（表达倍数变化）、Gene.symbol（基因符号）和Gene.title（基因全称）。其中最重要的三个指标为adj.P.Val（多重检验校正后的显著性）、P.Value（原始显著性）和logFC（表达倍数变化）。
+
+\subsubsection{R语言后处理}
+
+由于GEO2R导出的结果表包含大量条目且存在注释不完整的情况，进一步使用R语言进行数据清洗和筛选。主要步骤如下：
+
+（1）读取\texttt{GSE10072.top.table.tsv}文件，去除空值与无效基因符号（空白和"---"标记）。
+
+（2）对Gene.symbol中包含"///"的复合注释条目（一个探针对应多个基因）单独保存为模糊项，不纳入后续分析。
+
+（3）按adj.P.Val $<$ 0.05且$|\text{logFC}| \geq 0.5$筛选显著差异基因，满足logFC $\geq$ 0.5标记为上调（Up），logFC $\leq -$0.5标记为下调（Down）。
+
+（4）使用ggplot2绘制火山图，横轴为logFC，纵轴为$-\log_{10}$(adj.P.Val)，以橙色、绿色和灰色分别标注上调、下调和无显著差异基因。
+
+（5）按adj.P.Val和$|\text{logFC}|$综合排序，导出前30个候选基因供后续STRING分析使用。
+
+后处理统计结果：清洗后有效条目19933个，含"///"的复合条目1223个，显著差异条目2802个。
+
+\subsection{STRING蛋白互作网络构建}
+
+将R语言后处理得到的Top30差异基因列表导入STRING数据库（v12.0，https://string-db.org）。参数设置如下：
+
+\begin{itemize}[nosep]
+\item 物种：\textit{Homo sapiens}（Taxonomy ID: 9606）
+\item 网络类型：full STRING network
+\item 最低互作置信度：Required score = 0.4（medium confidence）
+\item FDR严格度：medium（5 percent）
+\item 证据来源：包含实验验证、数据库注释、文本挖掘、共表达、基因邻域、基因融合、系统发生共现等全部通道
+\end{itemize}
+
+STRING的作用是从功能层面判断这些候选基因是否处于同一互作模块中，观察它们是否集中在血管生成、细胞黏附、内皮功能、微环境重塑等相关通路中。从STRING导出互作数据（TSV格式），包含节点对、各证据通道得分及综合得分（combined\_score）。
+
+\subsection{Cytoscape网络可视化与hub基因筛选}
+
+将STRING输出的网络互作文件和节点度数文件（\texttt{string\_node\_degrees.tsv}）导入Cytoscape（v3.10）进行图形化展示和拓扑分析。具体操作步骤：
+
+（1）导入网络文件后，在Node Table中查看每个节点的连接数和相关注释。
+
+（2）利用Network Analyzer插件计算网络拓扑参数，重点关注各节点的度值（degree）。
+
+（3）对网络样式进行调整以适合论文展示：节点大小按node\_degree映射（度值越大节点越大）；仅高亮核心hub gene；标签字体适当缩小避免视觉拥挤；背景设为白色，网络边设为浅灰色。
+
+通过度值排序识别网络中的核心基因（hub gene），为后续靶点选择提供依据。
+
+\subsection{TEK靶点选择与UniProt功能注释}
+
+在网络核心节点中，综合考虑以下因素选择TEK作为后续深入研究的靶点：
+
+\begin{itemize}[nosep]
+\item TEK属于受体酪氨酸激酶，具有明确的药物靶点特征
+\item 具有高质量晶体结构（PDB: 6MWE），分辨率1.99~\AA
+\item 存在清晰的配体结合口袋，适合分子对接分析
+\item 在互作网络中处于核心位置（度值=5）
+\item 适合继续开展MSA、PyMOL结构分析和AutoDock对接
+\end{itemize}
+
+在UniProt数据库中检索TEK人源条目（登录号Q02763，条目名TIE2\_HUMAN），获取其功能注释信息。TEK的主要功能包括：血管生成调控、内皮细胞存活、细胞迁移、细胞黏附和血管稳定性维持。亚细胞定位主要为细胞膜（cell membrane）、细胞连接（cell junction）、黏着斑（focal adhesion）。TEK的蛋白激酶结构域位于第824--1096位氨基酸，为后续分子对接提供了明确的结构域边界。
+
+\subsection{TEK多序列比对与口袋保守性分析}
+
+\subsubsection{序列获取}
+
+为评估TEK口袋位点在进化上的保守性，从UniProt数据库下载五个代表性物种的TEK蛋白全长序列：Human（Q02763）、Mouse（Q02858）、Rat（A0A8I6G914）、Zebrafish（O73791）和Macaque（F6VW12）。使用Python脚本通过UniProt REST API（https://rest.uniprot.org/uniprotkb/）批量下载FASTA格式序列文件，合并为多序列FASTA文件（\texttt{TEK\_multi\_species.fasta}）。
+
+\subsubsection{多序列比对}
+
+将合并的FASTA文件提交至EBI Clustal Omega在线服务进行多序列比对。通过REST API提交任务（参数：stype=protein，outfmt=clustal），轮询任务状态直至完成，下载比对结果文件（.aln格式）。比对结果用于观察人类TEK在不同物种中对应位置的氨基酸是否保持一致。
+
+\subsubsection{口袋残基保守性映射}
+
+结合PDB结构6MWE（TEK激酶结构域与共晶配体919的复合物），使用PyMOL提取配体919周围4.5~\AA 范围内的口袋残基列表。将这些残基的人源序列编号映射至Clustal Omega比对结果中对应的比对列（alignment column），逐位点检查五个物种在该位置的氨基酸残基。保守性分类标准：（1）完全保守——五个物种氨基酸完全一致；（2）性质相近——发生替换但属于同类氨基酸（如I$\leftrightarrow$L为支链疏水氨基酸互换，Y$\leftrightarrow$F为芳香族氨基酸互换）；（3）不保守——发生性质不同的替换。
+
+\subsection{6MWE结构分析与PyMOL可视化}
+
+\subsubsection{结构选择与处理}
+
+TEK的晶体结构采用PDB编号6MWE，该结构为TEK激酶域与共晶配体919的复合物，分辨率1.99~\AA，适合作为后续分子对接的受体模型。在PyMOL中进行以下处理：
+
+（1）保留A链作为受体蛋白，去除B链及其他对称相关分子。
+
+（2）单独提取配体919（A链）作为共晶参考配体。
+
+（3）去除水分子、离子等非蛋白组分。
+
+（4）标记口袋残基作为结合位点参考。
+
+\subsubsection{图像输出}
+
+使用PyMOL生成多个结构图用于论文展示，包括：TEK总体结构图（cartoon模式）、口袋残基突出显示图、共晶配体定位图，以及后续对接结果的叠加比较图。蛋白质以cartoon模式显示，配体以棍棒模型（sticks）显示，关键残基以线框或棍棒模型标注。
+
+\subsection{AutoDock Vina分子对接}
+
+\subsubsection{受体准备}
+
+将PyMOL处理后的6MWE A链受体（PDB格式）导入MGLTools（AutoDockTools 1.5.7）进行进一步处理：添加极性氢原子、计算Gasteiger电荷、合并非极性氢，最终转换为PDBQT格式（\texttt{6MWE\_chainA\_receptor\_only.pdbqt}）。同时将共晶配体919转换为PDBQT格式（\texttt{6MWE\_ligand\_919\_chainA\_only.pdbqt}）用于重对接验证。
+
+\subsubsection{配体准备}
+
+候选配体Pexmetinib和Vandetanib的三维结构从PubChem数据库下载SDF格式文件。使用Open Babel进行格式转换（SDF $\rightarrow$ MOL2 $\rightarrow$ PDB），随后通过MGLTools添加电荷和设置可旋转键，转换为PDBQT格式。Pexmetinib（ARRY-614）为多靶点激酶抑制剂，已报道对p38 MAPK和Tie2具有抑制活性；Vandetanib（ZD6474）为已上市的多靶点酪氨酸激酶抑制剂，主要靶向VEGFR、EGFR和RET。
+
+\subsubsection{对接盒子设置}
+
+使用AutoDock Vina v1.2.7进行所有分子对接计算。对接盒子（Grid Box）参数根据共晶配体919在6MWE中的结合位置确定：中心坐标为（$x=-10.4$, $y=33$, $z=113$），盒子尺寸为$22 \times 20 \times 30$~\AA，格点间距（spacing）为0.375~\AA。搜索参数exhaustiveness设为8，每次对接输出前10个结合模式（mode）。
+
+\subsubsection{重对接验证（Redocking）}
+
+首先对共晶配体919进行重对接验证：将919从晶体结构中提取后重新对接回原始结合口袋，通过PyMOL叠合对接最优构象与晶体原始构象，观察两者空间位置是否吻合。一般认为RMSD $<$ 2.0~\AA 表明对接方案可靠。验证通过后，使用完全相同的受体和盒子参数对Pexmetinib和Vandetanib进行对接。
+
+\subsubsection{结果评价指标}
+
+以最优结合能（kcal/mol）作为结合亲和力的主要评价指标，数值越负表示结合越强。同时参考各模式间的RMSD值（lower bound和upper bound）评估结合模式的多样性和稳定性。最终使用PyMOL将三种配体的最优对接构象叠合在同一结构中进行直观比较。
+
+\section{结果}
+
+\subsection{差异表达基因筛选结果}
+
+对GSE10072数据集进行limma差异分析后，以adj.P.Val $<$ 0.05且$|\text{logFC}| \geq 0.5$为阈值，共筛选出大量显著差异表达基因。火山图（图\ref{fig:volcano}）直观展示了全部基因表达变化的分布情况，可见上调基因（橙色）和下调基因（绿色）在火山图两侧明显分离。
+
+在按adj.P.Val排序的前30个显著差异基因中（表\ref{tab:top10}），绝大多数为上调基因，仅SPP1为下调基因。TEK受体酪氨酸激酶位列第9位，表现为显著上调（logFC=2.466，adj.P.Val=$2.59\times10^{-37}$），表明TEK在肺腺癌组织中相对于配对正常肺组织表达量升高约5.5倍（$2^{2.466} \approx 5.52$）。值得注意的是，排名前列的基因中包含多个血管内皮相关基因，如CDH5（VE-cadherin，logFC=2.620）、PECAM1（CD31，logFC=1.814）和VWF（von Willebrand factor，logFC=2.258），提示肿瘤血管生成相关通路在肺腺癌中整体活跃。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{GSE10072_volcano.png}
+\caption{GSE10072差异表达基因火山图。橙色点为显著上调基因（logFC$\geq$0.5，adj.P.Val$<$0.05），绿色点为显著下调基因（logFC$\leq-$0.5，adj.P.Val$<$0.05），灰色点为无显著差异基因。}
+\label{fig:volcano}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{GSE10072差异表达分析排名前10的基因}
+\label{tab:top10}
+\liuhao
+\begin{tabular}{clcccc}
+\toprule
+排名 & 基因符号 & 基因全称 & logFC & adj.P.Val & 方向 \\
+\midrule
+1 & FAM107A & family with sequence similarity 107 member A & 3.372 & $7.20\times10^{-41}$ & Up \\
+2 & CD36 & CD36 molecule & 2.417 & $1.77\times10^{-38}$ & Up \\
+3 & GRK5 & G protein-coupled receptor kinase 5 & 2.388 & $2.97\times10^{-38}$ & Up \\
+4 & CA4 & carbonic anhydrase 4 & 2.554 & $4.77\times10^{-38}$ & Up \\
+5 & EDNRB & endothelin receptor type B & 2.227 & $4.89\times10^{-38}$ & Up \\
+6 & CDH5 & cadherin 5 & 2.620 & $6.58\times10^{-38}$ & Up \\
+7 & AGER & advanced glycosylation end-product specific receptor & 4.417 & $2.23\times10^{-37}$ & Up \\
+8 & NPR1 & natriuretic peptide receptor 1 & 1.182 & $2.55\times10^{-37}$ & Up \\
+9 & \textbf{TEK} & \textbf{TEK receptor tyrosine kinase} & \textbf{2.466} & $\mathbf{2.59\times10^{-37}}$ & \textbf{Up} \\
+10 & HIGD1B & HIG1 hypoxia inducible domain family member 1B & 1.364 & $2.59\times10^{-37}$ & Up \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{蛋白质互作网络分析结果}
+
+将排名前30的差异基因提交STRING数据库构建蛋白质互作网络（图\ref{fig:string}）。在25个具有互作关系的节点中，共识别出35条互作边。网络拓扑分析结果（表\ref{tab:degree}）显示，PECAM1度值最高（degree=8），为网络中连接最广泛的hub基因；其次为CD36、CDH5、EDNRB、FABP4和VWF（degree=6）。TEK度值为5，位于网络核心模块。
+
+STRING网络结果显示，以下基因处于核心互作模块中：PECAM1、CDH5、VWF、TEK和CD36。这说明肺癌差异基因并非随机分布，而是形成了一个以血管内皮与细胞黏附相关功能为主的核心互作模块。
+
+TEK的直接互作伙伴及其综合置信度得分如下：CDH5（combined score=0.901，主要来自文本挖掘和共表达证据）、PECAM1（0.842，文本挖掘证据为主）、VWF（0.757，文本挖掘和共表达）、SPP1（0.620，文本挖掘）和LDB2（0.404，共表达证据）。这些互作伙伴中，CDH5、PECAM1和VWF均为经典的血管内皮细胞标志物，表明TEK与血管内皮相关基因形成了功能紧密的互作子网络。
+
+此外，网络中存在5个孤立节点（degree=0）：CA4、FHL1、HIGD1B、NPR1和STARD13，这些基因虽然在差异表达中显著，但与其他前30基因之间缺乏已知的蛋白质互作关系。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{STRING/string_interactions_short.tsv.png}
+\caption{差异基因蛋白质互作网络图（STRING数据库）。节点代表蛋白质，边代表互作关系，边的粗细反映综合互作置信度。}
+\label{fig:string}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{蛋白质互作网络节点度值统计}
+\label{tab:degree}
+\liuhao
+\begin{tabular}{clc|clc}
+\toprule
+排名 & 基因 & 度值 & 排名 & 基因 & 度值 \\
+\midrule
+1 & PECAM1 & 8 & 9 & AGER & 4 \\
+2 & CD36 & 6 & 10 & AGTR1 & 3 \\
+3 & CDH5 & 6 & 11 & ADH1B & 2 \\
+4 & EDNRB & 6 & 12 & FOXF1 & 2 \\
+5 & FABP4 & 6 & 13 & GRK5 & 2 \\
+6 & VWF & 6 & 14 & ABCA8 & 1 \\
+7 & SPP1 & 5 & 15 & DUOX1 & 1 \\
+8 & \textbf{TEK} & \textbf{5} & 16 & FAM107A & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{TEK靶点确定与功能注释}
+
+在Cytoscape网络可视化中，最核心的节点包括PECAM1、CDH5、TEK、VWF和CD36。在这些核心节点中，虽然PECAM1的网络关联度最高，但TEK更适合后续结构与药物对接分析，原因在于：（1）TEK属于受体酪氨酸激酶，具有明确的药物靶点特征和激酶活性位点；（2）TEK具有高质量晶体结构6MWE（分辨率1.99~\AA），且为与配体的共晶结构；（3）存在清晰的ATP结合口袋，适合进行分子对接分析。因此，TEK被确定为后续主要研究对象。
+
+UniProt功能注释（Q02763，TIE2\_HUMAN）显示，TEK的主要生物学功能包括：血管生成调控、内皮细胞存活与迁移、细胞黏附和血管稳定性维持。其蛋白激酶结构域位于第824--1096位氨基酸残基，为分子对接提供了明确的结构域边界和靶向区域。
+
+\subsection{TEK多序列比对与口袋保守性分析结果}
+
+对Human、Mouse、Rat、Zebrafish和Macaque五个物种的TEK蛋白全长序列进行Clustal Omega多序列比对后，将PDB结构6MWE中共晶配体919周围4.5~\AA 范围内的26个口袋残基逐一映射至比对结果中。完整的口袋残基保守性分析结果见表\ref{tab:conservation_full}。
+
+保守性统计结果如下：
+
+\begin{itemize}[nosep]
+\item 完全保守位点：24个（92.3\%）——五个物种氨基酸完全一致
+\item 性质相近替换位点：2个（7.7\%）——发生同类氨基酸替换
+\item 不保守位点：0个（0\%）
+\end{itemize}
+
+两个性质相近替换位点的具体情况：（1）ILE830在Human、Mouse、Rat和Macaque中均为异亮氨酸（I），在Zebrafish中替换为亮氨酸（L），两者均为支链疏水氨基酸，侧链体积和疏水性相近；（2）TYR904在Human、Mouse、Rat和Macaque中均为酪氨酸（Y），在Zebrafish中替换为苯丙氨酸（F），两者均为芳香族氨基酸，仅差一个羟基。这两处替换均不改变口袋局部的疏水环境和空间构型。
+
+从残基性质分布来看，26个口袋残基中疏水性残基占主导（ILE、VAL、ALA、LEU、PHE、PRO等共18个），其次为酸性残基（GLU、ASP共3个）、碱性残基（LYS、HIS、ARG共3个）、极性残基（GLN 1个）和特殊残基（GLY 2个）。这种以疏水残基为主的口袋组成与激酶抑制剂结合口袋的典型特征一致。
+
+\begin{table}[H]
+\centering
+\caption{TEK口袋残基多物种保守性完整分析结果}
+\label{tab:conservation_full}
+\liuhao
+\begin{tabular}{ccccccccl}
+\toprule
+残基名 & 位置 & 比对列 & Human & Mouse & Rat & Zebrafish & Macaque & 保守性分类 \\
+\midrule
+ILE & 830 & 843 & I & I & I & L & I & 性质相近 \\
+VAL & 838 & 851 & V & V & V & V & V & 完全保守 \\
+ALA & 853 & 866 & A & A & A & A & A & 完全保守 \\
+LYS & 855 & 868 & K & K & K & K & K & 完全保守 \\
+GLU & 872 & 885 & E & E & E & E & E & 完全保守 \\
+VAL & 875 & 888 & V & V & V & V & V & 完全保守 \\
+LEU & 876 & 889 & L & L & L & L & L & 完全保守 \\
+LEU & 879 & 892 & L & L & L & L & L & 完全保守 \\
+ILE & 885 & 898 & I & I & I & I & I & 完全保守 \\
+ILE & 886 & 899 & I & I & I & I & I & 完全保守 \\
+ILE & 902 & 915 & I & I & I & I & I & 完全保守 \\
+GLU & 903 & 916 & E & E & E & E & E & 完全保守 \\
+TYR & 904 & 917 & Y & Y & Y & F & Y & 性质相近 \\
+ALA & 905 & 918 & A & A & A & A & A & 完全保守 \\
+PRO & 906 & 919 & P & P & P & P & P & 完全保守 \\
+GLY & 908 & 921 & G & G & G & G & G & 完全保守 \\
+LEU & 955 & 968 & L & L & L & L & L & 完全保守 \\
+HIS & 962 & 975 & H & H & H & H & H & 完全保守 \\
+LEU & 971 & 984 & L & L & L & L & L & 完全保守 \\
+ILE & 980 & 993 & I & I & I & I & I & 完全保守 \\
+ALA & 981 & 994 & A & A & A & A & A & 完全保守 \\
+ASP & 982 & 995 & D & D & D & D & D & 完全保守 \\
+PHE & 983 & 996 & F & F & F & F & F & 完全保守 \\
+GLY & 984 & 997 & G & G & G & G & G & 完全保守 \\
+ARG & 987 & 1000 & R & R & R & R & R & 完全保守 \\
+GLN & 989 & 1002 & Q & Q & Q & Q & Q & 完全保守 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+该结果表明TEK激酶结构域的药物结合口袋在从鱼类到灵长类的进化过程中受到极其严格的选择压力，高度保守性从进化角度有力支持了该口袋对TEK激酶催化功能的关键性，同时也为针对该口袋进行小分子药物设计提供了结构基础。
+
+\subsection{分子对接结果}
+
+\subsubsection{共晶配体919重对接验证}
+
+共晶配体919的重对接结果（表\ref{tab:docking_full}）显示，最优结合构象（Mode 1）的结合能为$-$13.83 kcal/mol，远优于后续模式（Mode 2: $-$11.84 kcal/mol, Mode 3: $-$10.47 kcal/mol），表明评分函数能够有效区分最优结合模式。对接最优构象与晶体原始构象的叠合比较（图\ref{fig:redock}）显示两者空间位置高度吻合，验证了对接盒子设置和评分函数参数的合理性，确认该对接方案可用于后续候选药物的虚拟筛选。
+
+919作为TEK激酶的高效抑制剂，其极高的结合能（$-$13.83 kcal/mol）反映了该分子与TEK结合口袋之间存在广泛的氢键、疏水相互作用和$\pi$-$\pi$堆积等非共价相互作用，为后续候选药物的结合能比较提供了参考上限。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\textwidth]{正常分子对接919.png}
+\caption{共晶配体919重对接验证。对接最优构象（彩色棍棒模型）与晶体原始构象的叠合比较，两者空间位置高度吻合。}
+\label{fig:redock}
+\end{figure}
+
+\subsubsection{候选药物Pexmetinib对接结果}
+
+Pexmetinib对接结果显示最优结合能为$-$7.49 kcal/mol（表\ref{tab:docking_full}），前三个模式的结合能分别为$-$7.49、$-$7.09和$-$7.02 kcal/mol，模式间能量差异较小（$\Delta < 0.5$ kcal/mol），提示Pexmetinib在口袋中可能存在多个相近的结合取向。最优模式的RMSD l.b.为0（参考自身），Mode 2与Mode 1的RMSD为1.926/2.774~\AA（lower bound/upper bound），表明前两个模式的结合位置相近但取向略有不同。
+
+\subsubsection{候选药物Vandetanib对接结果}
+
+Vandetanib对接结果显示最优结合能为$-$6.705 kcal/mol（表\ref{tab:docking_full}），弱于Pexmetinib约0.79 kcal/mol。前三个模式结合能为$-$6.705、$-$6.541和$-$6.472 kcal/mol。Mode 2与Mode 1的RMSD为2.198/3.393~\AA，Mode 3的RMSD达到3.325/5.964~\AA，表明Vandetanib在口袋中的结合模式多样性较大，结合稳定性可能不如Pexmetinib。
+
+\subsubsection{三种配体对接结果比较}
+
+表\ref{tab:docking_full}汇总了三种配体的完整对接结果。图\ref{fig:docking}展示了Pexmetinib和Vandetanib分别与TEK的对接构象，图\ref{fig:compare}展示了三种配体在同一结合口袋中的构象叠合比较。
+
+\begin{table}[H]
+\centering
+\caption{AutoDock Vina分子对接完整结果}
+\label{tab:docking_full}
+\liuhao
+\begin{tabular}{lcccc}
+\toprule
+配体 & Mode & 结合能 (kcal/mol) & RMSD l.b. (\AA) & RMSD u.b. (\AA) \\
+\midrule
+\multirow{5}{*}{919（redocking）}
+ & 1 & $-$13.83 & 0 & 0 \\
+ & 2 & $-$11.84 & 1.440 & 2.069 \\
+ & 3 & $-$10.47 & 1.118 & 2.058 \\
+ & 4 & $-$10.31 & 4.259 & 10.98 \\
+ & 5 & $-$9.392 & 4.428 & 11.91 \\
+\midrule
+\multirow{5}{*}{Pexmetinib}
+ & 1 & $-$7.49 & 0 & 0 \\
+ & 2 & $-$7.087 & 1.926 & 2.774 \\
+ & 3 & $-$7.016 & 3.046 & 7.697 \\
+ & 4 & $-$6.949 & 2.007 & 5.317 \\
+ & 5 & $-$6.862 & 2.741 & 6.929 \\
+\midrule
+\multirow{5}{*}{Vandetanib}
+ & 1 & $-$6.705 & 0 & 0 \\
+ & 2 & $-$6.541 & 2.198 & 3.393 \\
+ & 3 & $-$6.472 & 3.325 & 5.964 \\
+ & 4 & $-$6.344 & 3.129 & 5.618 \\
+ & 5 & $-$6.312 & 3.862 & 6.946 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.47\textwidth}
+\includegraphics[width=\textwidth]{Pexmetinib分子对接.png}
+\caption{Pexmetinib与TEK激酶结构域的对接构象}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.47\textwidth}
+\includegraphics[width=\textwidth]{Vandetanib图.png}
+\caption{Vandetanib与TEK激酶结构域的对接构象}
+\end{subfigure}
+\caption{候选药物与TEK激酶结构域的分子对接结果可视化（PyMOL渲染）。蛋白质以cartoon模式显示，配体以棍棒模型显示。}
+\label{fig:docking}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{Pexmetinib  Vandetanib  919对比图.png}
+\caption{三种配体（919、Pexmetinib、Vandetanib）在TEK结合口袋中的最优对接构象叠合比较。三种配体均结合于同一ATP结合口袋区域。}
+\label{fig:compare}
+\end{figure}
+
+从结合能角度，三种配体的亲和力排序为：919（$-$13.83 kcal/mol）$\gg$ Pexmetinib（$-$7.49 kcal/mol）$>$ Vandetanib（$-$6.705 kcal/mol）。919作为专门针对TEK设计的高效抑制剂，其结合能远高于两个候选药物属于预期结果。在两个候选药物中，Pexmetinib的结合亲和力优于Vandetanib约0.79 kcal/mol，提示Pexmetinib对TEK具有更强的靶向潜力。
+
+\section{讨论}
+
+\subsection{研究思路与靶点筛选逻辑}
+
+本研究建立了一个从公开数据库到结构分析、再到分子对接的完整肺癌计算分析流程。整体思路是：先通过无偏的差异表达分析获得候选基因列表，再通过蛋白互作网络从功能层面筛选核心模块，最后结合靶点的结构特征和药物可行性确定最终研究对象。这种"数据驱动$\rightarrow$网络筛选$\rightarrow$结构验证"的分层策略，避免了先入为主地选择靶点，使结论具有更强的客观性。
+
+在核心节点中选择TEK而非度值更高的PECAM1，是基于药物靶点可行性的综合考量：TEK作为受体酪氨酸激酶具有明确的酶活性位点和ATP结合口袋，存在高质量共晶结构，适合进行分子对接和药物设计。这体现了生物信息学研究中"生物学意义"与"技术可行性"的平衡。
+
+\subsection{TEK在肺癌中的差异表达及其生物学意义}
+
+差异表达分析结果显示TEK在肺腺癌组织中显著上调（logFC=2.466，约5.5倍），位列所有差异基因第9位。TEK作为血管内皮细胞特异性受体酪氨酸激酶，其在肿瘤组织中的高表达可能反映了肿瘤血管新生的活跃状态。实体瘤生长超过1--2 mm后即需要新生血管提供氧气和营养物质，TEK/Angiopoietin信号通路是调控血管新生和血管成熟的核心通路之一。
+
+值得注意的是，排名前列的差异基因中还包括CDH5（VE-cadherin）、PECAM1（CD31）、VWF等经典血管内皮标志物，这些基因在STRING网络中也形成了紧密的功能模块，进一步支持了血管生成相关通路在肺腺癌发展中的重要性。这种多个相关基因同时显著变化的模式，比单个基因的变化更具说服力。
+
+\subsection{互作网络分析的价值}
+
+STRING/Cytoscape网络分析的核心价值在于：它不仅仅看单个基因是否显著，而是从功能层面判断这些候选基因是否处于同一互作模块中。本研究结果显示，Top30差异基因并非随机分布，而是集中在血管生成、细胞黏附、内皮功能等相关通路中，形成了以PECAM1、CDH5、TEK、VWF为核心的功能模块。TEK-CDH5互作置信度最高（0.901），这与已知的生物学机制一致：TEK激活后通过PI3K/Akt通路稳定VE-cadherin介导的内皮细胞间连接。
+
+\subsection{口袋保守性分析的意义}
+
+多序列比对结果表明TEK结合口袋在从斑马鱼到人类的五个物种中高度保守（24/26完全保守）。这种高度保守性具有双重意义：一方面从进化角度证明了该口袋对TEK激酶功能不可或缺；另一方面表明针对该口袋设计的小分子抑制剂在不同物种的动物模型中可能具有跨种属活性，有利于临床前评价。两个性质相近替换位点（ILE830$\rightarrow$Leu、TYR904$\rightarrow$Phe）均为同类疏水/芳香族氨基酸互换，不影响口袋整体结构。
+
+\subsection{分子对接结果分析}
+
+重对接验证是分子对接研究中的标准质控步骤。本研究中919的重对接结合能为$-$13.83 kcal/mol，且对接构象与晶体构象吻合良好，确认了对接方案的可靠性。
+
+在两个候选药物中，Pexmetinib（$-$7.49 kcal/mol）优于Vandetanib（$-$6.705 kcal/mol）。Pexmetinib已有文献报道其对Tie2/TEK具有抑制活性，本研究对接结果与此一致。Vandetanib主要靶向VEGFR和EGFR，对TEK的亲和力相对较弱，也与其药理学特征吻合。919作为专门针对TEK设计的高效抑制剂，其结合能远高于两个候选药物属于预期结果，为结合能比较提供了参考上限。
+
+\subsection{研究局限性}
+
+本研究作为课程实践项目，存在以下局限性：（1）差异表达分析基于单一数据集，需要更多独立队列验证；（2）分子对接为刚性受体对接，未考虑蛋白质柔性和溶剂效应；（3）对接exhaustiveness参数设为8（默认值），增大该值可能获得更充分的构象搜索；（4）缺乏分子动力学模拟和实验验证。后续可通过MD模拟、体外激酶活性实验和细胞功能实验进一步验证。
+
+\section{结论}
+
+本研究建立了一个从公开数据库到结构分析、再到分子对接的完整肺癌靶点计算分析流程，通过多层次生物信息学方法系统评估了TEK受体酪氨酸激酶作为肺癌治疗靶点的可行性，得出以下主要结论：
+
+（1）通过GEO2R差异分析和R语言后处理，从GSE10072数据集中筛选出2802个显著差异基因，TEK位列第9位（logFC=2.466，adj.P.Val=$2.59\times10^{-37}$），在肺腺癌中表达量约为正常组织的5.5倍。
+
+（2）STRING/Cytoscape网络分析表明，Top30差异基因形成了以血管内皮功能为主的核心互作模块，TEK位于该模块核心位置（度值=5），与CDH5、PECAM1、VWF等血管内皮标志物存在高置信度互作关系。
+
+（3）基于五物种（Human、Mouse、Rat、Zebrafish、Macaque）的Clustal Omega多序列比对，TEK激酶结构域6MWE共晶配体口袋的26个残基中24个完全保守、2个性质相近替换、0个不保守，从进化角度有力支持了该口袋作为药物靶点的合理性。
+
+（4）AutoDock Vina分子对接中，共晶配体919重对接成功验证了对接方案的可靠性（$-$13.83 kcal/mol）；候选药物Pexmetinib（$-$7.49 kcal/mol）对TEK的结合亲和力优于Vandetanib（$-$6.705 kcal/mol），可作为潜在TEK抑制剂候选药物。
+
+综上所述，本研究通过完整的生物信息学分析流程，验证了TEK在肺癌中高表达且位于关键功能网络核心，其结合口袋高度保守且可被小分子药物有效靶向，具有作为肺癌抗血管生成治疗靶点的潜力。本课程实践项目完整展示了从数据挖掘到分子对接的计算药物发现流程，为后续实验验证提供了理论基础。
+
+\end{document}
