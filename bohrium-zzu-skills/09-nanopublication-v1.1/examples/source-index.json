@@ -1,0 +1,19 @@
+{
+  "sources": [
+    {
+      "source_id": "demo-panel-report",
+      "material": "Synthetic panel measurement excerpt",
+      "title": "Synthetic panel measurement",
+      "version": "demo-v1",
+      "metadata_locator": "Synthetic excerpt heading"
+    }
+  ],
+  "units": [
+    {
+      "source_id": "demo-panel-report",
+      "unit_id": "results-1",
+      "locator": "Synthetic excerpt, Results paragraph 1",
+      "text": "At 24 °C, coated panel Q reflected 15% less light than bare panel B. Panel Q's mass remained unchanged during the 10-minute run."
+    }
+  ]
+}

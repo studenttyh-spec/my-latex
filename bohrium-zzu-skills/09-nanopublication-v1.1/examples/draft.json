@@ -1,0 +1,65 @@
+{
+  "case_id": "synthetic-panel-example",
+  "claims": [
+    {
+      "draft_id": "reflectance",
+      "assertion": {
+        "subject": "coated panel Q",
+        "predicate": "lower_than",
+        "object": "bare panel B",
+        "polarity": "affirmed",
+        "qualifiers": {
+          "outcome": "reflected light",
+          "effect": "15% less",
+          "temperature": "24 °C"
+        },
+        "statement": "At 24 °C, coated panel Q reflected 15% less light than bare panel B."
+      },
+      "certainty": {
+        "status": "reported",
+        "rationale": "The first sentence reports the comparison, direction and temperature.",
+        "limitations": ["The excerpt reports one temperature."]
+      },
+      "evidence": [
+        {
+          "source_id": "demo-panel-report",
+          "unit_id": "results-1",
+          "relation": "supports",
+          "quote": "At 24 °C, coated panel Q reflected 15% less light than bare panel B."
+        }
+      ]
+    },
+    {
+      "draft_id": "mass-during-run",
+      "assertion": {
+        "subject": "coated panel Q",
+        "predicate": "unchanged_during",
+        "object": "mass",
+        "polarity": "affirmed",
+        "qualifiers": {"duration": "10 minutes"},
+        "statement": "Panel Q's mass remained unchanged during the 10-minute run."
+      },
+      "certainty": {
+        "status": "reported",
+        "rationale": "The second sentence states the mass observation and duration."
+      },
+      "evidence": [
+        {
+          "source_id": "demo-panel-report",
+          "unit_id": "results-1",
+          "relation": "supports",
+          "quote": "Panel Q's mass remained unchanged during the 10-minute run."
+        }
+      ]
+    }
+  ],
+  "unresolved": [
+    {
+      "draft_id": "durability",
+      "query": "24-hour coating durability",
+      "status": "not_reported",
+      "reason": "The supplied Results paragraph covers a 10-minute run and does not report a 24-hour durability test.",
+      "searched": [{"source_id": "demo-panel-report", "unit_id": "results-1"}]
+    }
+  ]
+}

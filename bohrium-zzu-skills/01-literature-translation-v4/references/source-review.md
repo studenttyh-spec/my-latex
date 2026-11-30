@@ -1,0 +1,16 @@
+# Reading scientific source material
+
+## PDFs and scans
+
+Use the actual attachment. Identify physical page numbers from the PDF and record a differing printed label only when visible. Pin the material by its supplied filename or document identifier and version. For page ranges, check whether the request uses printed labels or physical indices. If the distinction changes scope and remains ambiguous, record the interpretation and the locations used.
+
+- With Poppler available, `pdftotext -f 4 -l 5 -layout paper.pdf scope.txt` gets a layout-preserving first pass, `pdftotext -f 4 -l 5 -bbox-layout paper.pdf scope.html` exposes text coordinates, and `pdftoppm -f 4 -l 5 -r 160 -png paper.pdf page` renders evidence pages for layout and glyph inspection. Replace the page numbers and paths with the actual range. On Harbor, place intermediates in `/app/work`. Equivalent installed PDF tools are suitable.
+- For multi-column text, compare the extracted order with rendered columns. Keep full-width elements in their visual sequence, and attach captions and notes to the right element. When checking a continuation, inspect the bottom of the old column and top of the next. Page headers and footers need their own scope decision. Remove an extraction line break or hyphen only when the rejoined word is supported by the rendered text. Preserve minus signs, real hyphens, and page-spanning references.
+- For scanned or image-only pages, render the relevant region and use the installed OCR if useful. Inspect the crop when OCR disagrees on Greek letters, subscripts, signs, units, exponent notation, or table boundaries. Keep a locator precise enough to reopen the region. An illegible cell, formula, or phrase stays unresolved with an explicit pointer and an explanation.
+
+## Captions, tables, and mathematical text
+
+- Use panel letters, titles, axis units, legend keys, and footnote markers as available. Trace the caption and the graphic or table separately if they appear on different pages. If the case asks for a comparison, trace each compared claim to a figure panel, table cell, caption, or passage.
+- For a translated table, preserve row and column identity, multilevel headers, spanners, units, notes, dashes, and distinctions among zero, missing, and below detection. Check the original rendering before accepting a machine-extracted header or value. Use individual cell IDs when values could be reassigned by reading order. For aggregated rows, include cell coordinates and check each value against its group and column heading.
+- Preserve a supplied LaTeX expression as written when possible. For image or PDF-only notation, transcribe the verified glyphs into the requested format and visually compare the result. Record ambiguous glyphs and locations. For units or numeric formatting normalized by the task, store the original representation and the conversion or formatting basis.
+- When the source makes claims about meaning, locate the supporting passage separately from the text being translated if necessary. Typical ambiguities include a pronoun that can point to multiple conditions, quantities reported only in figures, and an abbreviated unit defined earlier. Cite the passage, figure panel, or cell actually used and report inference as such.
