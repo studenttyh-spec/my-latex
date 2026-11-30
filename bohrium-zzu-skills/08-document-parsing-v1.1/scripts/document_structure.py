@@ -20,6 +20,8 @@ EQUATION = re.compile(r"\(\s*([A-Z]?\d+(?:\.\d+)*)\s*\)\s*$", re.I)
 PAGE_LABEL = re.compile(r"(?:page\s+)?(?:\d+|[ivxlcdm]+)(?:\s+of\s+\d+)?", re.I)
 FOOTNOTE = re.compile(r"^(?:[†‡*]|footnote\s+\w+[.:]|[¹²³⁴⁵⁶⁷⁸⁹⁰])\s*", re.I)
 FRONT_MATTER = re.compile(r"^(authors?|affiliations?|作者|单位)\s*[:：]", re.I)
+PAGE_LEVEL_ROLES = {"running_header", "running_footer", "page_label", "margin_candidate",
+                    "title", "author", "affiliation"}
 
 
 def heading(text):
@@ -151,7 +153,8 @@ def structure(layout):
                     stack.append(element)
                     outline.append({key: element[key] for key in ("id", "label", "level", "parent_id", "text", "source")})
                 else:
-                    element["section_id"] = stack[-1]["id"] if stack else None
+                    element["section_id"] = (stack[-1]["id"] if stack and element["role"] not in PAGE_LEVEL_ROLES
+                                             else None)
                 elements.append(element)
 
             for number, line in enumerate(block["lines"], 1):
