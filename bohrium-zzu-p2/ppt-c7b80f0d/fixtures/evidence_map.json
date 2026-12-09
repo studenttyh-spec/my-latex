@@ -1,0 +1,36 @@
+{
+  "case_id": "SYNTHETIC-PAPER-TO-DECK",
+  "note": "SAFE synthetic fixture. Every page claim is anchored to the synthetic paper.",
+  "pages": [
+    {
+      "page": 1,
+      "claim": "Blue light may act as a germination cue; whether it does in lettuce is unclear.",
+      "source": "Sec.1 Introduction",
+      "strength": "background"
+    },
+    {
+      "page": 2,
+      "claim": "A controlled assay compared dark, blue-pulse and red-pulse groups (n=60 each).",
+      "source": "Sec.2 Methods",
+      "strength": "design"
+    },
+    {
+      "page": 3,
+      "claim": "At day 7 the blue-pulse group was 20.0 percentage points above the dark group.",
+      "source": "Table 1, blue and dark rows",
+      "strength": "primary result"
+    },
+    {
+      "page": 4,
+      "claim": "The red group's observed endpoint was 3.3 percentage points above dark; this comparison does not establish equivalence.",
+      "source": "Table 1, red and dark rows",
+      "strength": "control result"
+    },
+    {
+      "page": 5,
+      "claim": "The mechanism and post-germination vigour were not measured.",
+      "source": "Sec.4 Limitations",
+      "strength": "limitation"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "case_id": "SYNTHETIC-PAPER-TO-DECK",
+  "audience": "lab group meeting",
+  "duration_min": 8,
+  "slide_count": 5,
+  "pages": [
+    {
+      "layout": "title",
+      "title": "Blue light and lettuce germination",
+      "subtitle": "A controlled 7-day assay (synthetic demo)",
+      "notes": [
+        "Flag the example as synthetic and frame the presentation around the day-7 comparison.",
+        "State up front this is a short group-meeting summary."
+      ],
+      "evidence": {
+        "page": 1,
+        "claim": "Blue light may act as a germination cue; whether it does in lettuce is unclear.",
+        "source": "Sec.1 Introduction"
+      }
+    },
+    {
+      "layout": "content",
+      "title": "Question and design",
+      "bullets": [
+        "Question: does a short blue-light pulse change germination?",
+        "Groups: dark control, blue pulse, red pulse (n=60 each)",
+        "Outcome: radicle >= 2 mm at 7 days"
+      ],
+      "notes": [
+        "Emphasise the paired control - red light isolates colour specificity.",
+        "If asked, explain that the two pairwise Fisher tests are unadjusted."
+      ],
+      "evidence": {
+        "page": 2,
+        "claim": "A controlled assay compared dark, blue-pulse and red-pulse groups.",
+        "source": "Sec.2 Methods"
+      }
+    },
+    {
+      "layout": "content",
+      "title": "Blue group reached 90.0% at day 7",
+      "bullets": [
+        "Blue: 54/60 (90.0%); dark: 42/60 (70.0%)",
+        "+20.0 percentage points; Fisher p = 0.011 (unadjusted)",
+        "Synthetic endpoint counts: Table 1"
+      ],
+      "notes": [
+        "Compare the final counts using the shared denominator; no time course was measured.",
+        "Keep the result bounded to this synthetic assay. The experiment did not test a receptor."
+      ],
+      "evidence": {
+        "page": 3,
+        "claim": "At day 7 the blue-pulse group was 20.0 percentage points above the dark group.",
+        "source": "Table 1, blue and dark rows"
+      }
+    },
+    {
+      "layout": "content",
+      "title": "Red and dark groups were close at day 7",
+      "bullets": [
+        "Red: 44/60 (73.3%); dark: 42/60 (70.0%)",
+        "+3.3 percentage points; Fisher p = 0.840 (unadjusted)"
+      ],
+      "notes": [
+        "Discuss the small observed difference. A large p-value does not establish equivalence.",
+        "The two comparisons do not in themselves establish colour specificity."
+      ],
+      "evidence": {
+        "page": 4,
+        "claim": "The red group's observed endpoint was 3.3 percentage points above dark; this comparison does not establish equivalence.",
+        "source": "Table 1, red and dark rows"
+      }
+    },
+    {
+      "layout": "content",
+      "title": "Limitations and next steps",
+      "bullets": [
+        "Receptor identity not tested",
+        "Vigour beyond germination unknown",
+        "7-day window may miss late germination"
+      ],
+      "notes": [
+        "Close honestly: strong endpoint effect, open mechanism.",
+        "Offer to check seedling dry mass in a follow-up."
+      ],
+      "evidence": {
+        "page": 5,
+        "claim": "The mechanism and post-germination vigour were not measured.",
+        "source": "Sec.4 Limitations"
+      }
+    }
+  ]
+}
