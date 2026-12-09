@@ -1,0 +1,165 @@
+{
+  "title": "Demo: evidence-linked relationship schematic",
+  "subtitle": "Synthetic teaching example - invented entities, not a real study",
+  "description": "A safe, synthetic demo of a relationship/evidence schematic. Every entity, relation and citation is invented for testing the tool only.",
+  "kind": "relationship_schematic",
+  "require_evidence": true,
+  "margin": 28,
+  "nodes": [
+    {
+      "id": "Q",
+      "label": "Research question:\ndoes treatment X change outcome Y?",
+      "type": "question",
+      "evidence": "S1",
+      "pos": [
+        32,
+        100
+      ]
+    },
+    {
+      "id": "H",
+      "label": "Working hypothesis:\nX acts through mediator M",
+      "type": "claim",
+      "evidence": "S1",
+      "pos": [
+        32,
+        229
+      ]
+    },
+    {
+      "id": "M",
+      "label": "Candidate mediator M\n(operational definition)",
+      "type": "entity",
+      "evidence": "S1",
+      "pos": [
+        335,
+        229
+      ]
+    },
+    {
+      "id": "EXP",
+      "label": "Controlled comparison\n(sample set S, fixed protocol)",
+      "type": "method",
+      "evidence": "S2",
+      "pos": [
+        620,
+        229
+      ]
+    },
+    {
+      "id": "R",
+      "label": "Measured change in outcome Y",
+      "type": "result",
+      "evidence": "S2",
+      "pos": [
+        945,
+        229
+      ]
+    },
+    {
+      "id": "C",
+      "label": "Conclusion:\nM is consistent with linking X to Y",
+      "type": "conclusion",
+      "evidence": "S2",
+      "pos": [
+        1270,
+        90
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "E1",
+      "from": "Q",
+      "to": "H",
+      "rel": "association",
+      "label": "refined into",
+      "evidence": "S1"
+    },
+    {
+      "id": "E2",
+      "from": "H",
+      "to": "M",
+      "rel": "causal",
+      "label": "predicts",
+      "evidence": "S1"
+    },
+    {
+      "id": "E3",
+      "from": "M",
+      "to": "EXP",
+      "rel": "sequence",
+      "label": "tested by",
+      "evidence": "S2"
+    },
+    {
+      "id": "E4",
+      "from": "EXP",
+      "to": "R",
+      "rel": "causal",
+      "label": "yields",
+      "evidence": "S2"
+    },
+    {
+      "id": "E5",
+      "from": "R",
+      "to": "C",
+      "rel": "association",
+      "label": "supports",
+      "evidence": "S2"
+    }
+  ],
+  "groups": [
+    {
+      "id": "G1",
+      "label": "Framing",
+      "nodes": [
+        "Q",
+        "H"
+      ]
+    },
+    {
+      "id": "G2",
+      "label": "Empirical work",
+      "nodes": [
+        "M",
+        "EXP",
+        "R"
+      ]
+    },
+    {
+      "id": "G3",
+      "label": "Interpretation",
+      "nodes": [
+        "C"
+      ]
+    }
+  ],
+  "legend": [
+    {
+      "rel": "association",
+      "text": "association / supports"
+    },
+    {
+      "rel": "causal",
+      "text": "causal claim"
+    },
+    {
+      "rel": "sequence",
+      "text": "ordered step"
+    }
+  ],
+  "citations": [
+    {
+      "id": "S1",
+      "text": "Synthetic demo source 1 (invented, not a real reference)"
+    },
+    {
+      "id": "S2",
+      "text": "Synthetic demo source 2 (invented, not a real reference)"
+    }
+  ],
+  "sources": [
+    "fixtures/demo_graph.json (synthetic)"
+  ]
+}

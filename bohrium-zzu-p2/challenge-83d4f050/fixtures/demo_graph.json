@@ -1,0 +1,44 @@
+{
+  "title": "Demo: generic growth-factor signalling (textbook style)",
+  "subtitle": "Synthetic, non-sensitive teaching schematic - generic entities, not a specific organism or disease",
+  "description": "A safe generic textbook-style pathway demo: extracellular ligand, membrane receptor, cytoplasmic cascade, transcription factor, nuclear target gene, response and a negative regulator. All names and sources are invented for testing only; no pathogen, toxin or operational content.",
+  "kind": "biological_mechanism_pathway",
+  "require_evidence": true,
+  "margin": 28,
+  "nodes": [
+    {"id": "LIG", "label": "Growth factor (ligand)", "type": "protein", "evidence": "S1", "pos": [220, 100, 230, 46]},
+    {"id": "RTK", "label": "Receptor tyrosine kinase (RTK)", "type": "protein", "evidence": "S1", "pos": [220, 200, 230, 46]},
+    {"id": "CASCADE", "label": "Kinase cascade", "type": "protein", "evidence": "S1", "pos": [220, 300, 230, 46]},
+    {"id": "TF", "label": "Transcription factor (TF)", "type": "protein", "evidence": "S2", "pos": [470, 300, 230, 46]},
+    {"id": "RESP", "label": "Cellular response", "type": "result", "evidence": "S2", "pos": [740, 300, 230, 46]},
+    {"id": "NEG", "label": "Negative regulator", "type": "protein", "evidence": "S2", "pos": [470, 395, 230, 46]},
+    {"id": "GENE", "label": "Target gene transcription", "type": "gene", "evidence": "S2", "pos": [740, 505, 230, 46]}
+  ],
+  "edges": [
+    {"id": "E1", "from": "LIG", "to": "RTK", "rel": "binding", "label": "binds", "evidence": "S1"},
+    {"id": "E2", "from": "RTK", "to": "CASCADE", "rel": "activation", "label": "activates", "evidence": "S1"},
+    {"id": "E3", "from": "CASCADE", "to": "TF", "rel": "activation", "label": "activates", "evidence": "S1"},
+    {"id": "E4", "from": "TF", "to": "GENE", "rel": "transport", "label": "nuclear translocation", "evidence": "S2"},
+    {"id": "E5", "from": "GENE", "to": "RESP", "rel": "causal", "label": "expression drives", "evidence": "S2"},
+    {"id": "E6", "from": "RESP", "to": "NEG", "rel": "activation", "label": "induces", "evidence": "S2"},
+    {"id": "E7", "from": "NEG", "to": "RTK", "rel": "inhibition", "label": "attenuates (negative feedback)", "evidence": "S2"}
+  ],
+  "groups": [
+    {"id": "EXT", "label": "Extracellular space", "nodes": ["LIG"], "rect": [150, 80, 860, 85], "fill": "#f8fafc"},
+    {"id": "MEM", "label": "Plasma membrane", "nodes": ["RTK"], "rect": [150, 175, 860, 80], "fill": "#f1f5f9"},
+    {"id": "CYT", "label": "Cytoplasm", "nodes": ["CASCADE", "TF", "RESP", "NEG"], "rect": [150, 270, 860, 190], "fill": "#fbfdff"},
+    {"id": "NUC", "label": "Nucleus", "nodes": ["GENE"], "rect": [150, 480, 860, 95], "fill": "#f7f7ff"}
+  ],
+  "legend": [
+    {"rel": "binding", "text": "binding"},
+    {"rel": "activation", "text": "activation"},
+    {"rel": "inhibition", "text": "inhibition"},
+    {"rel": "transport", "text": "transport / translocation"},
+    {"rel": "causal", "text": "causal (expression -> response)"}
+  ],
+  "citations": [
+    {"id": "S1", "text": "Synthetic demo source 1 (generic textbook-style, invented)"},
+    {"id": "S2", "text": "Synthetic demo source 2 (generic textbook-style, invented)"}
+  ],
+  "sources": ["fixtures/demo_graph.json (synthetic, non-sensitive)"]
+}

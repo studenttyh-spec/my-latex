@@ -1,0 +1,140 @@
+{
+  "title": "Demo: graphical abstract (synthetic)",
+  "subtitle": "Synthetic teaching example - every entity and the 85% value are illustrative demo data, not real results",
+  "description": "A safe synthetic graphical abstract with four panels: question, approach, key result, conclusion. Values are invented for testing only.",
+  "kind": "graphical_abstract",
+  "require_evidence": true,
+  "margin": 28,
+  "nodes": [
+    {
+      "id": "Q",
+      "label": "Question:\ncan sorbent A reduce\npollutant P?",
+      "type": "question",
+      "evidence": "S1",
+      "pos": [
+        40,
+        122
+      ]
+    },
+    {
+      "id": "M",
+      "label": "Approach:\nbatch assay\n(24 h, pH 7, n = 3)",
+      "type": "method",
+      "evidence": "S1",
+      "pos": [
+        276,
+        122
+      ]
+    },
+    {
+      "id": "R",
+      "label": "Key result:\n85% removal\n(illustrative demo value)",
+      "type": "result",
+      "evidence": "S2",
+      "fill": "#93c5fd",
+      "pos": [
+        510,
+        122
+      ]
+    },
+    {
+      "id": "C",
+      "label": "Conclusion:\nA is a candidate\nsorbent",
+      "type": "conclusion",
+      "evidence": "S2",
+      "pos": [
+        752,
+        122
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "E1",
+      "from": "Q",
+      "to": "M",
+      "rel": "sequence",
+      "label": "addressed by",
+      "evidence": "S1"
+    },
+    {
+      "id": "E2",
+      "from": "M",
+      "to": "R",
+      "rel": "causal",
+      "label": "yields",
+      "evidence": "S2"
+    },
+    {
+      "id": "E3",
+      "from": "R",
+      "to": "C",
+      "rel": "sequence",
+      "label": "supports",
+      "evidence": "S2"
+    }
+  ],
+  "groups": [
+    {
+      "id": "P1",
+      "label": "1  Question",
+      "nodes": [
+        "Q"
+      ],
+      "fill": "#f7fbff"
+    },
+    {
+      "id": "P2",
+      "label": "2  Approach",
+      "nodes": [
+        "M"
+      ],
+      "fill": "#fffdf5"
+    },
+    {
+      "id": "P3",
+      "label": "3  Key result",
+      "nodes": [
+        "R"
+      ],
+      "fill": "#f7fbff"
+    },
+    {
+      "id": "P4",
+      "label": "4  Conclusion",
+      "nodes": [
+        "C"
+      ],
+      "fill": "#f5fbf8"
+    }
+  ],
+  "legend": [
+    {
+      "rel": "sequence",
+      "text": "Reading order or supported interpretation"
+    },
+    {
+      "rel": "causal",
+      "text": "Observed outcome of the synthetic assay"
+    }
+  ],
+  "encodings": [
+    {
+      "value": "#93c5fd",
+      "label": "illustrative result highlight (demo only)"
+    }
+  ],
+  "citations": [
+    {
+      "id": "S1",
+      "text": "fixtures/synthetic_source.md, Study design"
+    },
+    {
+      "id": "S2",
+      "text": "fixtures/synthetic_source.md, Endpoint and scope"
+    }
+  ],
+  "sources": [
+    "fixtures/synthetic_source.md (synthetic)"
+  ]
+}

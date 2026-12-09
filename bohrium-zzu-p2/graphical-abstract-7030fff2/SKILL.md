@@ -1,0 +1,82 @@
+---
+name: graphical-abstract
+description: Build or edit a source-grounded, single-page graphical abstract. Use when a task needs the research question, approach, key result and conclusion compressed into one coherent visual story with true entities, correct causal reading order, real data encoding and legend, a layered editable SVG with selectable text, checked PNG/PDF export, and a result.json mirroring the case output_contract. Also use for selective source-preserving edits of an existing graphical abstract SVG.
+---
+
+# Graphical abstract
+
+Compress the real study into **Question -> Approach -> Key result -> Conclusion**
+without inventing any value, entity or citation.
+
+## When to use / when not to
+
+Use for: journal/funder single-page graphical abstracts, visual summaries of a
+study, and multi-panel one-page storyboards whose panels must be traceable and
+editable.
+Do not use for: statistics, experimental design, manuscript writing, or
+decorative illustration.
+
+## Runtime inputs
+
+- `/input/case.json` - authoritative; read `case_id`, `output_contract`, sources.
+- `/input/task.md` - the work order; read before drawing.
+- Abstracts, result tables, figures, or an initial SVG the case points to. Read
+  the actual file. Every number shown must exist in the source; if it is absent,
+  omit it and record the gap under `uncertainty`.
+
+## Workflow
+
+1. **Pick the four beats** from the source: question, approach/method, key
+   result(s), conclusion. Put anything that belongs only in the caption into
+   `uncertainty`/notes instead of the canvas.
+2. **Map real entities and values.** Every panel item gets an evidence anchor.
+   Any quantitative label (e.g. removal %, fold-change, n) must be copied
+   exactly, with its unit, or omitted. Never synthesise a result number.
+3. **Choose visual channels deliberately**: position for reading order, fill
+   colour for category/level, and put the mapping in `encodings` so the legend is
+   checkable. Do not encode two different meanings with the same channel.
+4. **Write** `/app/work/spec.json`, one `group` per panel.
+5. **Validate** and fix:
+   `python3 scripts/drawkit.py validate /app/work/spec.json`
+6. **Render/export/result:**
+   `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
+7. **Inspect the real PNG/PDF** at print scale: reading order is unambiguous, the
+   focus panel stands out, all numbers/units match the source, legend matches the
+   encoding, no clipped text, colour still readable in greyscale.
+8. **Selective edit** to preserve an original layout: `inspect` -> edits JSON ->
+   `edit`.
+
+## Spec schema
+
+```json
+{
+  "title": "...", "subtitle": "scope / condition / demo marker",
+  "kind": "graphical_abstract", "require_evidence": true,
+  "nodes": [{"id": "R", "label": "Key result:\n85% removal\n(unit/condition)", "type": "question|method|result|conclusion|entity", "evidence": "S2", "fill": "#93c5fd"}],
+  "edges": [{"id": "E2", "from": "M", "to": "R", "rel": "sequence|causal|association|activation|inhibition", "label": "yields", "evidence": "S2"}],
+  "groups": [{"id": "P3", "label": "3  Key result", "nodes": ["R"]}],
+  "legend": [{"rel": "causal", "text": "approach -> result"}],
+  "encodings": [{"value": "#93c5fd", "label": "what the colour means in the data"}],
+  "citations": [{"id": "S1", "text": "real source location"}]
+}
+```
+
+## Honest status
+
+`ok` only with zero validation errors and requested previews. Missing value,
+ambiguous result, encoding/legend mismatch, missing renderer or an unapplied edit
+=> `partial` with an explicit note. A graphical abstract must never show a
+fabricated number, significance level, citation or condition.
+
+## Quality bar
+
+`references/CHECKLIST.md`: four beats present, entities/values traceable,
+encoding matches legend, reading order clear, real `<text>` SVG, inspected
+preview, honest `result.json`.
+
+Always inspect the rendered file: a PNG/PDF from a fallback renderer can omit
+unsupported visual details even when the source parses. Compare each drawn
+arrow and symbol against the editable SVG, and check text clipping and font
+substitution. Repair or mark partial if the inspected preview is incomplete.
+Treat contract descriptions as schema instructions. Fill the actual values
+from this case, and leave unknown values explicitly unresolved.

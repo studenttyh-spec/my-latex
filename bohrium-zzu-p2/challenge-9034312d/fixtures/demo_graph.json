@@ -1,0 +1,125 @@
+{
+  "title": "Demo: apparatus and technical route",
+  "subtitle": "Synthetic teaching example - invented units and streams, not a real apparatus",
+  "description": "A safe synthetic apparatus/technical-route demo. Units, streams and source ids are invented only to exercise the tool.",
+  "kind": "apparatus_and_technical_route",
+  "require_evidence": true,
+  "margin": 28,
+  "nodes": [
+    {
+      "id": "FEED",
+      "label": "1. Feedstock reservoir",
+      "type": "source",
+      "evidence": "S1"
+    },
+    {
+      "id": "PUMP",
+      "label": "2. Metered feed pump",
+      "type": "apparatus",
+      "evidence": "S1"
+    },
+    {
+      "id": "REACTOR",
+      "label": "3. Reactor unit\n(setpoint T, P)",
+      "type": "apparatus",
+      "evidence": "S1"
+    },
+    {
+      "id": "SEP",
+      "label": "4. Separation unit",
+      "type": "apparatus",
+      "evidence": "S2"
+    },
+    {
+      "id": "CHAR",
+      "label": "5. Sample characterization",
+      "type": "step",
+      "evidence": "S2"
+    },
+    {
+      "id": "DATA",
+      "label": "6. Data analysis",
+      "type": "data",
+      "evidence": "S2"
+    },
+    {
+      "id": "WASTE",
+      "label": "Effluent / waste outlet",
+      "type": "waste",
+      "evidence": "S2"
+    }
+  ],
+  "edges": [
+    {
+      "id": "E1",
+      "from": "FEED",
+      "to": "PUMP",
+      "rel": "flow",
+      "label": "bulk feed",
+      "evidence": "S1"
+    },
+    {
+      "id": "E2",
+      "from": "PUMP",
+      "to": "REACTOR",
+      "rel": "flow",
+      "label": "metered feed",
+      "evidence": "S1"
+    },
+    {
+      "id": "E3",
+      "from": "REACTOR",
+      "to": "SEP",
+      "rel": "flow",
+      "label": "product stream",
+      "evidence": "S2"
+    },
+    {
+      "id": "E4",
+      "from": "SEP",
+      "to": "CHAR",
+      "rel": "flow",
+      "label": "sample",
+      "evidence": "S2"
+    },
+    {
+      "id": "E5",
+      "from": "SEP",
+      "to": "WASTE",
+      "rel": "flow",
+      "label": "effluent",
+      "evidence": "S2"
+    },
+    {
+      "id": "E6",
+      "from": "CHAR",
+      "to": "DATA",
+      "rel": "sequence",
+      "label": "measurement records",
+      "evidence": "S2"
+    }
+  ],
+  "legend": [
+    {
+      "rel": "flow",
+      "text": "material / energy flow"
+    },
+    {
+      "rel": "sequence",
+      "text": "Information handoff / analysis order"
+    }
+  ],
+  "citations": [
+    {
+      "id": "S1",
+      "text": "Synthetic demo source 1 (invented, not a real reference)"
+    },
+    {
+      "id": "S2",
+      "text": "Synthetic demo source 2 (invented, not a real reference)"
+    }
+  ],
+  "sources": [
+    "fixtures/demo_graph.json (synthetic)"
+  ]
+}
