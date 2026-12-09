@@ -30,6 +30,20 @@ def _read(path):
         return f.read()
 
 
+def _actionable(issues, limit=8):
+    """Turn validation issues into short, actionable notes (errors first)."""
+    out = []
+    ordered = sorted(issues or [],
+                     key=lambda i: 0 if i.get("severity") == "error" else 1)
+    for iss in ordered[:limit]:
+        ref = (" [%s]" % iss["ref"]) if iss.get("ref") else ""
+        out.append("%s: %s%s" % (iss.get("code"), iss.get("message"), ref))
+    if len(issues or []) > limit:
+        out.append("... %d more issue(s) in validation.issues/port_audit"
+                   % (len(issues) - limit))
+    return out
+
+
 def discover_spec(input_dir, explicit):
     if explicit:
         return _load(explicit), "explicit --spec"
@@ -127,9 +141,11 @@ def main(argv=None):
             drawkit._write(out_svg, svg)
             wrote_source = True
             info["spec_origin"] = origin
+            info["port_audit"] = rep.get("port_audit", {})
             if not rep["ok"]:
                 status = "partial"
                 notes.append("validation reported %d error(s)" % rep["errors"])
+                notes.extend(_actionable(rep.get("issues")))
             if not args.no_preview:
                 exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
                 if not exports.get("png") or not exports.get("pdf"):
@@ -152,10 +168,24 @@ def main(argv=None):
         artifacts["export_png"] = out_png
     if exports.get("pdf"):
         artifacts["export_pdf"] = out_pdf
+    if spec:
+        # Standalone JSON evidence audit of resolved ports/endpoints. This is a
+        # helper artifact, not an invented output_contract key.
+        requested = (case.get("output_contract") or {}).get("validation_report")
+        filename = os.path.basename(requested) if isinstance(requested, str) else ""
+        if not filename.lower().endswith(".json") or filename.lower() == "result.json":
+            filename = "validation_report.json"
+        report_path = os.path.join(args.output, filename)
+        drawkit._write(report_path, json.dumps(
+            {"topic": TOPIC, "case_id": case_id, "status": status,
+             "validation": rep, "port_audit": rep.get("port_audit", {})},
+            ensure_ascii=False, indent=2))
+        artifacts["validation_report"] = report_path
     values = {"editable_source": artifacts.get("editable_source"), "export_svg": artifacts.get("export_svg"),
               "export_png": artifacts.get("export_png"),
               "export_pdf": artifacts.get("export_pdf"),
               "artifacts": artifacts,
+              "validation_report": artifacts.get("validation_report"),
               "summary": args.summary or (
                   "Built from a validated graph spec" if rep.get("ok")
                   else "No valid spec / partial build"),
@@ -175,6 +205,7 @@ def main(argv=None):
         "task_md_found": os.path.isfile(task_path),
         "task_chars": len(task_text), "case_id": case_id, "status": status,
         "notes": notes, "exports": exports, "artifacts": artifacts,
+        "port_audit": rep.get("port_audit", {}),
         "result": result_path}, ensure_ascii=False, indent=2))
     print(json.dumps({"topic": TOPIC, "status": status, "result": result_path,
                       "artifacts": artifacts, "validation": rep,

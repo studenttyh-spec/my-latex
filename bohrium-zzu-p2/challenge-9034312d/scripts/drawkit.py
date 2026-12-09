@@ -22,10 +22,18 @@ import tempfile
 from xml.sax.saxutils import escape
 from xml.etree import ElementTree as ET
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
+# Specs that use none of the optional port/step fields keep this metadata version
+# so untouched generic demos render byte-identically to the first release.
+LEGACY_META_VERSION = "1.1.0"
 FLOW = {"activation", "inhibition", "sequence", "transport", "flow",
         "modification", "binding", "causal", "promotion"}
 ALLOWED = FLOW | {"containment", "feedback", "association"}
+# Optional node port directions. "both" allows flow in either direction.
+PORT_DIRECTIONS = ("in", "out", "both")
+# port direction that may leave / receive a stream
+_OUT_DIRS = ("out", "both")
+_IN_DIRS = ("in", "both")
 # rel -> (marker kind, colour, dasharray)
 STYLE = {
     "activation": ("arrow", "#1f6f3f", ""), "promotion": ("arrow", "#1f6f3f", ""),
@@ -237,6 +245,53 @@ def validate(spec):
         if req and not n.get("evidence"):
             issues.append(_issue("W_NODE_EVIDENCE", "warning",
                                  "node missing evidence/source", nid))
+        # Optional structured ports: [{"id": "IN", "direction": "in|out|both"}].
+        # Backward compatible - nodes without a 'ports' key are untouched.
+        ports = n.get("ports")
+        if ports is not None:
+            if not isinstance(ports, list):
+                issues.append(_issue("E_PORTS_TYPE", "error",
+                                     "ports must be a list of {id, direction}", nid))
+            else:
+                seenp = set()
+                for p in ports:
+                    if not isinstance(p, dict):
+                        issues.append(_issue("E_PORT_ID", "error",
+                                             "port must be an object with id and "
+                                             "direction", nid))
+                        continue
+                    pid = p.get("id")
+                    if not isinstance(pid, str) or not pid.strip():
+                        issues.append(_issue("E_PORT_ID", "error",
+                                             "port id must be a non-empty string",
+                                             nid))
+                        continue
+                    if pid in seenp:
+                        issues.append(_issue("E_DUP_PORT", "error",
+                                             "duplicate port id '%s'" % pid, nid))
+                    seenp.add(pid)
+                    if p.get("direction") not in PORT_DIRECTIONS:
+                        issues.append(_issue("E_PORT_DIR", "error",
+                                             "port '%s' needs direction in/out/both"
+                                             % pid, nid))
+        # Optional integer step used only to verify rel=sequence direction.
+        if n.get("step") is not None:
+            st = n.get("step")
+            if isinstance(st, bool) or not isinstance(st, int):
+                issues.append(_issue("E_NODE_STEP", "error",
+                                     "node step must be an integer", nid))
+            elif st < 0:
+                issues.append(_issue("W_NODE_STEP", "warning",
+                                     "negative step number %d" % st, nid))
+    port_map = {}
+    for nid, n in ids.items():
+        pm = {}
+        if isinstance(n.get("ports"), list):
+            for p in n["ports"]:
+                if isinstance(p, dict) and isinstance(p.get("id"), str) \
+                        and p.get("id"):
+                    pm[p["id"]] = p
+        port_map[nid] = pm
     eids, seen = set(), set()
     for e in edges:
         eid = e.get("id") or "%s->%s" % (e.get("from"), e.get("to"))
@@ -268,6 +323,64 @@ def validate(spec):
                 and ev not in cids:
             issues.append(_issue("W_EDGE_CITATION", "warning",
                                  "edge cites unknown citation id '%s'" % ev, eid))
+        # Optional endpoint ports: enforce that referenced ports exist and that
+        # the endpoint directions allow the flow (out/both -> in/both).
+        fp, tp = e.get("from_port"), e.get("to_port")
+        if fp is not None:
+            fpm = port_map.get(e.get("from"), {})
+            if not isinstance(fp, str) or not fp:
+                issues.append(_issue("E_FROM_PORT", "error",
+                                     "from_port must be a non-empty string port id",
+                                     eid))
+            elif not fpm:
+                issues.append(_issue("E_FROM_PORT", "error",
+                                     "from_port '%s' but node '%s' has no ports"
+                                     % (fp, e.get("from")), eid))
+            elif fp not in fpm:
+                issues.append(_issue("E_FROM_PORT", "error",
+                                     "from_port '%s' not on node '%s'"
+                                     % (fp, e.get("from")), eid))
+            elif fpm[fp].get("direction") not in _OUT_DIRS:
+                issues.append(_issue("E_PORT_FLOW", "error",
+                                     "from_port '%s' is in-only; flow cannot leave"
+                                     % fp, eid))
+        if tp is not None:
+            tpm = port_map.get(e.get("to"), {})
+            if not isinstance(tp, str) or not tp:
+                issues.append(_issue("E_TO_PORT", "error",
+                                     "to_port must be a non-empty string port id",
+                                     eid))
+            elif not tpm:
+                issues.append(_issue("E_TO_PORT", "error",
+                                     "to_port '%s' but node '%s' has no ports"
+                                     % (tp, e.get("to")), eid))
+            elif tp not in tpm:
+                issues.append(_issue("E_TO_PORT", "error",
+                                     "to_port '%s' not on node '%s'"
+                                     % (tp, e.get("to")), eid))
+            elif tpm[tp].get("direction") not in _IN_DIRS:
+                issues.append(_issue("E_PORT_FLOW", "error",
+                                     "to_port '%s' is out-only; flow cannot enter"
+                                     % tp, eid))
+        # A rel=sequence edge is the main order and must follow ascending step
+        # numbers when both endpoints carry an integer step. Other relations
+        # (flow/transport) and feedback/recycles are deliberately not ordered.
+        if e.get("rel") == "sequence":
+            fnode, tnode = ids.get(e.get("from")), ids.get(e.get("to"))
+            fs = fnode.get("step") if fnode else None
+            ts = tnode.get("step") if tnode else None
+            fs = fs if isinstance(fs, int) and not isinstance(fs, bool) else None
+            ts = ts if isinstance(ts, int) and not isinstance(ts, bool) else None
+            if fs is not None and ts is not None:
+                if fs > ts:
+                    issues.append(_issue("E_SEQ_DIRECTION", "error",
+                                         "sequence edge runs step %d -> step %d; "
+                                         "main order must be ascending" % (fs, ts),
+                                         eid))
+                elif fs == ts:
+                    issues.append(_issue("W_SEQ_EQUAL_STEP", "warning",
+                                         "sequence edge has equal step %d; order "
+                                         "is ambiguous" % fs, eid))
     for g in groups:
         for nid in g.get("nodes") or []:
             if nid not in ids:
@@ -300,10 +413,70 @@ def validate(spec):
                     issues.append(_issue("W_TEXT_OVERFLOW", "warning",
                                          "label may clip", n["id"]))
     errs = [i for i in issues if i["severity"] == "error"]
+    audit = _port_audit(spec, ids, port_map, edges)
     return {"ok": not errs, "errors": len(errs), "warnings": len(issues) - len(errs),
             "issues": issues,
             "counts": {"nodes": len(nodes), "edges": len(edges),
-                       "groups": len(groups), "citations": len(citations)}}
+                       "groups": len(groups), "citations": len(citations)},
+            "port_audit": audit}
+
+
+def _port_audit(spec, ids, port_map, edges):
+    """JSON-serializable evidence audit of resolved ports and endpoints.
+
+    Additive only: reports every edge endpoint, which optional ports were
+    referenced, whether they resolved and whether their directions permit flow.
+    Never mutates the spec and never invents output_contract keys.
+    """
+    nodes = spec.get("nodes") or []
+    uses_ports = any(isinstance(n.get("ports"), list) and n.get("ports")
+                     for n in nodes) or any(
+        e.get("from_port") is not None or e.get("to_port") is not None
+        for e in edges)
+    uses_steps = any(n.get("step") is not None for n in nodes)
+    audit_nodes = []
+    for n in nodes:
+        if (isinstance(n.get("ports"), list) and n.get("ports")) or \
+                n.get("step") is not None:
+            entry = {"id": n.get("id")}
+            if n.get("step") is not None:
+                entry["step"] = n.get("step")
+            if isinstance(n.get("ports"), list):
+                entry["ports"] = [{"id": p.get("id"), "direction": p.get("direction")}
+                                  for p in n["ports"] if isinstance(p, dict)]
+            audit_nodes.append(entry)
+    audit_edges = []
+    for e in edges:
+        eid = e.get("id") or "%s->%s" % (e.get("from"), e.get("to"))
+        fp, tp = e.get("from_port"), e.get("to_port")
+        fpm = port_map.get(e.get("from"), {})
+        tpm = port_map.get(e.get("to"), {})
+        fdir = fpm.get(fp, {}).get("direction") \
+            if isinstance(fp, str) else None
+        tdir = tpm.get(tp, {}).get("direction") \
+            if isinstance(tp, str) else None
+        fnode, tnode = ids.get(e.get("from")), ids.get(e.get("to"))
+        fs = fnode.get("step") if fnode else None
+        ts = tnode.get("step") if tnode else None
+        fs = fs if isinstance(fs, int) and not isinstance(fs, bool) else None
+        ts = ts if isinstance(ts, int) and not isinstance(ts, bool) else None
+        if e.get("rel") == "sequence" and fs is not None and ts is not None:
+            order = "ascending" if fs < ts else ("equal" if fs == ts else "violation")
+        else:
+            order = None
+        audit_edges.append({
+            "id": eid, "from": e.get("from"), "to": e.get("to"),
+            "rel": e.get("rel"),
+            "from_port": fp, "from_port_direction": fdir,
+            "from_port_resolved": fp is None or (isinstance(fp, str) and fp in fpm),
+            "to_port": tp, "to_port_direction": tdir,
+            "to_port_resolved": tp is None or (isinstance(tp, str) and tp in tpm),
+            "flow_ok": ((fp is None or fdir in _OUT_DIRS) and
+                        (tp is None or tdir in _IN_DIRS)),
+            "from_step": fs, "to_step": ts, "step_order": order,
+        })
+    return {"uses_ports": uses_ports, "uses_steps": uses_steps,
+            "nodes": audit_nodes, "edges": audit_edges}
 
 
 def _anchor(n, side):
@@ -475,6 +648,37 @@ def render_svg(spec, extra_meta=None):
                          for e in edges],
             "citations": [c.get("id") for c in citations if isinstance(c, dict)],
             "sources": spec.get("sources", [])}
+    # Optional port/step evidence is attached as SVG metadata only when the
+    # spec explicitly uses these fields, so untouched generic demos keep their
+    # original bytes (including the legacy metadata version).
+    uses_ports = any(isinstance(n.get("ports"), list) and n.get("ports")
+                     for n in nodes) or any(
+        e.get("from_port") is not None or e.get("to_port") is not None
+        for e in edges)
+    uses_steps = any(n.get("step") is not None for n in nodes)
+    if not (uses_ports or uses_steps):
+        meta["version"] = LEGACY_META_VERSION
+    if uses_ports:
+        pnodes = []
+        for n in nodes:
+            if isinstance(n.get("ports"), list) and n.get("ports"):
+                pnodes.append({"node": n["id"],
+                               "ports": [{"id": p.get("id"),
+                                          "direction": p.get("direction")}
+                                         for p in n["ports"]
+                                         if isinstance(p, dict)]})
+        pedges = []
+        for e in edges:
+            if e.get("from_port") is not None or e.get("to_port") is not None:
+                pedges.append({
+                    "id": e.get("id") or "%s->%s" % (e.get("from"), e.get("to")),
+                    "from": e.get("from"), "from_port": e.get("from_port"),
+                    "to": e.get("to"), "to_port": e.get("to_port"),
+                    "rel": e.get("rel")})
+        meta["ports"] = {"nodes": pnodes, "edges": pedges}
+    if uses_steps:
+        meta["steps"] = [{"id": n["id"], "step": n.get("step")}
+                         for n in nodes if n.get("step") is not None]
     title_w = max(est_width(spec.get("title") or "", 20), est_width(spec.get("subtitle") or "", 12))
     canvas_w = max(canvas_w, title_w + 2 * margin)
     if extra_meta:
