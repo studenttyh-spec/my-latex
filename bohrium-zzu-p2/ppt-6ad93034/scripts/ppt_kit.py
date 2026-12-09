@@ -224,35 +224,127 @@ def contain_picture(slide, image_path, box, center=True):
 # --------------------------------------------------------------------------- #
 # build a new deck from a template + page spec
 # --------------------------------------------------------------------------- #
+class BuildError(ValueError):
+    """Build cannot honour the spec without producing an invalid deck."""
+
+
+def _is_index(value):
+    """True for a real non-negative integer. JSON floats such as 0.0 fail."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _layout_position(prs, layout):
+    """Return the real (master_index, layout_index) of a layout object."""
+    target = getattr(getattr(layout, "part", None), "partname", None)
+    for mi, master in enumerate(prs.slide_masters):
+        for li, candidate in enumerate(master.slide_layouts):
+            if candidate is layout or candidate.part.partname == target:
+                return mi, li
+    return None, None
+
+
+def _requested_text(value):
+    """True only when the page actually asks for non-empty text in a slot."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, tuple)):
+        return any(_requested_text(v) for v in value)
+    return bool(value)
+
+
+def _resolve_assigned_layout(prs, page, page_no):
+    """Validate explicit zero-based indices and return that exact real layout.
+
+    Both indices must be supplied together, be non-negative integers and be in
+    range. Anything else raises BuildError so the caller fails loudly instead of
+    silently falling back to the default layout.
+    """
+    has_master = "master_index" in page
+    has_layout = "layout_index" in page
+    if has_master != has_layout:
+        provided = "master_index" if has_master else "layout_index"
+        missing = "layout_index" if has_master else "master_index"
+        raise BuildError(
+            "page %d: %s was supplied without %s; supply both zero-based "
+            "indices together or neither" % (page_no, provided, missing)
+        )
+    master_index, layout_index = page.get("master_index"), page.get("layout_index")
+    if not _is_index(master_index) or not _is_index(layout_index):
+        raise BuildError(
+            "page %d: master_index and layout_index must be non-negative integers "
+            "(got master_index=%r, layout_index=%r)"
+            % (page_no, master_index, layout_index)
+        )
+    masters = list(prs.slide_masters)
+    if master_index >= len(masters):
+        raise BuildError(
+            "page %d: master_index %d is out of range; the template has %d master(s)"
+            % (page_no, master_index, len(masters))
+        )
+    layouts = list(masters[master_index].slide_layouts)
+    if layout_index >= len(layouts):
+        raise BuildError(
+            "page %d: layout_index %d is out of range for master %d; that master "
+            "has %d layout(s)" % (page_no, layout_index, master_index, len(layouts))
+        )
+    return layouts[layout_index]
+
+
 def build(template_path, spec, out_path, spec_dir=None):
-    """Build a new deck. spec = {"pages":[{...}, ...]} (see README)."""
+    """Build a new deck. spec = {"pages":[{...}, ...]} (see README).
+
+    A page may name an exact template layout with both ``master_index`` and
+    ``layout_index`` (zero-based, from ``inspect``). The chosen layout is used
+    verbatim and its real indices are echoed in the log. A requested title /
+    subtitle / body that has no matching placeholder on that layout is never
+    faked: the slide stays on the assigned layout and the field is reported in
+    warnings and in the ``unplaced`` list so the caller can repair the spec.
+    """
     prs = open_template(template_path)
     # A template can contain sample pages. Preserve all layouts and masters,
     # but populate only the slides requested by the current assignment.
     for donor in list(prs.slides._sldIdLst):
         prs.part.drop_rel(donor.rId)
         prs.slides._sldIdLst.remove(donor)
-    log = {"template": template_path, "out": out_path, "pages": [], "warnings": []}
+    log = {"template": template_path, "out": out_path, "pages": [],
+           "warnings": [], "unplaced": []}
     for i, page in enumerate(spec.get("pages", [])):
+        page_no = i + 1
         kind = page.get("layout", "content")
-        layout = pick_layout(prs, kind)
-        if layout is None:
-            log["warnings"].append("no layout found for kind=%s on page %d" % (kind, i + 1))
-            layout = prs.slide_layouts[0]
+        if "master_index" in page or "layout_index" in page:
+            layout = _resolve_assigned_layout(prs, page, page_no)
+        else:
+            layout = pick_layout(prs, kind)
+            if layout is None:
+                log["warnings"].append(
+                    "no layout found for kind=%s on page %d; using layout 0"
+                    % (kind, page_no))
+                layout = prs.slide_layouts[0]
+        master_index, layout_index = _layout_position(prs, layout)
         slide = prs.slides.add_slide(layout)
         filled = []
+        unplaced = []
         title_ph = _first_ph(slide, ("TITLE", "CENTER_TITLE"))
-        if title_ph is not None and page.get("title"):
-            fill_placeholder(title_ph, page["title"], font_size=page.get("title_size"))
-            filled.append("title")
+        if _requested_text(page.get("title")):
+            if title_ph is not None:
+                fill_placeholder(title_ph, page["title"], font_size=page.get("title_size"))
+                filled.append("title")
+            else:
+                unplaced.append("title")
         sub_ph = _first_ph(slide, ("SUBTITLE",))
-        if sub_ph is not None and page.get("subtitle"):
-            fill_placeholder(sub_ph, page["subtitle"])
-            filled.append("subtitle")
+        if _requested_text(page.get("subtitle")):
+            if sub_ph is not None:
+                fill_placeholder(sub_ph, page["subtitle"])
+                filled.append("subtitle")
+            else:
+                unplaced.append("subtitle")
         body_ph = _first_ph(slide, ("BODY", "OBJECT"))
-        if body_ph is not None and page.get("bullets"):
-            fill_placeholder(body_ph, page["bullets"])
-            filled.append("body")
+        if _requested_text(page.get("bullets")):
+            if body_ph is not None:
+                fill_placeholder(body_ph, page["bullets"])
+                filled.append("body")
+            else:
+                unplaced.append("body")
         if page.get("picture"):
             p = page["picture"]
             path = p["path"]
@@ -263,11 +355,28 @@ def build(template_path, spec, out_path, spec_dir=None):
         if page.get("notes"):
             set_notes(slide, page["notes"])
             filled.append("notes")
+        for field in unplaced:
+            log["warnings"].append(
+                "page %d: requested %s has no matching placeholder on layout %r "
+                "(master_index=%s, layout_index=%s); kept the editable slide on "
+                "that layout without adding text - repair the spec or choose a "
+                "layout with the required slot before delivering"
+                % (page_no, field, layout.name, master_index, layout_index))
+            log["unplaced"].append({
+                "slide": page_no,
+                "field": field,
+                "layout": layout.name,
+                "master_index": master_index,
+                "layout_index": layout_index,
+            })
         log["pages"].append({
-            "slide": i + 1,
+            "slide": page_no,
             "kind": kind,
             "layout": layout.name,
+            "master_index": master_index,
+            "layout_index": layout_index,
             "filled": filled,
+            "unplaced": unplaced,
             "evidence": page.get("evidence"),
             "overflow_estimate": estimate_overflow(slide),
         })
@@ -417,8 +526,12 @@ def main(argv=None):
     elif args.cmd == "theme":
         print(json.dumps(theme_fonts(args.pptx), ensure_ascii=False, indent=2))
     elif args.cmd == "build":
-        log = build(args.template, _load_json(args.spec), args.out,
-                    spec_dir=os.path.dirname(os.path.abspath(args.spec)))
+        try:
+            log = build(args.template, _load_json(args.spec), args.out,
+                        spec_dir=os.path.dirname(os.path.abspath(args.spec)))
+        except BuildError as exc:
+            sys.stderr.write("build failed: %s\n" % exc)
+            return 2
         print(json.dumps(log, ensure_ascii=False, indent=2))
     elif args.cmd == "diff":
         print(json.dumps(diff_decks(args.a, args.b), ensure_ascii=False, indent=2))

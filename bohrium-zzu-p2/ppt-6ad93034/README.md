@@ -27,6 +27,29 @@ synthetic fixtures.
 5. `py -3 scripts/ppt_kit.py diff deck_v1.pptx deck_v2.pptx` -> record the round.
 6. Render and visually check.
 
+### Exact layout assignment (build)
+
+To force one real template layout for a page, add **both** zero-based indices,
+taken from `inspect`, to that page in `spec.json`:
+
+```json
+{"layout": "content", "master_index": 0, "layout_index": 5,
+ "title": "Result", "bullets": ["..."]}
+```
+
+`build` validates that both are non-negative integers inside the template range,
+uses that exact master/layout, and reports the actual `master_index` and
+`layout_index` for every page in the log. A single index, a negative/non-integer
+value, or an out-of-range index aborts with a clear error and writes no deck.
+Pages without indices keep the existing signature-based layout fallback.
+
+If a valid assigned layout has no placeholder for a requested non-empty
+title/subtitle/body, `build` keeps the slide on that assigned layout and never
+switches layouts or invents text. The exact field and layout appear in
+`warnings` and under the top-level `unplaced` list (and each page's `unplaced`
+list); repair the spec or choose a layout that owns the required slot before
+delivering. Pictures and speaker notes are unaffected.
+
 ## Native deck edit (targeted, keeps the original file)
 `py -3 scripts/native_deck.py edit START.pptx EDITS.json OUT.pptx`
 
