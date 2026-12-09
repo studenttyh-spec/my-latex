@@ -52,10 +52,9 @@ slide count. Use those verbatim; do not loosen them.
    ```
    python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
        org_plan.json evidence_map.json
-   # optional, after building: measure the actual deck too
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template <tpl> --spec <spec> --out deck.pptx
    python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
        org_plan.json evidence_map.json --deck deck.pptx
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template <tpl> --spec <spec> --out deck.pptx
    ```
    `check-organization` pairs rows by slide number and a normalized claim
    string (only Unicode composition and whitespace are normalized). It
