@@ -476,18 +476,63 @@ def _plain_text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
-def _claims_match(a, b):
+def _normalize_text(value):
     # Preserve language, case, units, numbers, signs, and comparison operators.
     # Normalize only whitespace and canonically equivalent Unicode.
-    def normalize(value):
-        return " ".join(unicodedata.normalize("NFC", _plain_text(value)).split())
-
-    left = normalize(a)
-    return bool(left) and left == normalize(b)
+    return " ".join(unicodedata.normalize("NFC", _plain_text(value)).split())
 
 
-def _check_deck(deck_path, expected_pages):
-    """Optional measured check: slide count + real native notes presence."""
+def _claims_match(a, b):
+    left = _normalize_text(a)
+    return bool(left) and left == _normalize_text(b)
+
+
+def _shape_paragraph_texts(shape):
+    """Normalized complete title/paragraph strings from one native shape."""
+    properties = shape.element.xpath("./*/p:cNvPr")
+    if properties and properties[0].get("hidden") in {"true", "1"}:
+        return []
+    texts = []
+    if getattr(shape, "has_text_frame", False):
+        for para in shape.text_frame.paragraphs:
+            value = _normalize_text(para.text)
+            if value:
+                texts.append(value)
+    if getattr(shape, "has_table", False):
+        for row in shape.table.rows:
+            for cell in row.cells:
+                if cell.is_spanned:
+                    continue
+                frame = cell.text_frame
+                if frame is None:
+                    continue
+                for para in frame.paragraphs:
+                    value = _normalize_text(para.text)
+                    if value:
+                        texts.append(value)
+    if hasattr(shape, "shapes"):  # grouped shapes
+        for child in shape.shapes:
+            texts.extend(_shape_paragraph_texts(child))
+    return texts
+
+
+def _slide_paragraph_texts(slide):
+    """Visible on-slide title/paragraph texts; speaker notes are excluded."""
+    if slide.element.get("show") in {"false", "0"}:
+        return []
+    texts = []
+    for shape in slide.shapes:
+        texts.extend(_shape_paragraph_texts(shape))
+    return texts
+
+
+def _check_deck(deck_path, expected_pages, expected_claims=None):
+    """Optional measured check: slide count, native notes, visible claims.
+
+    expected_claims maps a 1-based slide number to the exact visible
+    title/paragraph text that must be on that slide (`plan.visible_claim`
+    when provided, otherwise the plan `claim`).
+    """
     try:
         prs = Presentation(deck_path)
     except Exception as exc:  # noqa: BLE001 - report, do not crash the CLI
@@ -501,15 +546,34 @@ def _check_deck(deck_path, expected_pages):
                 "hint": "check the .pptx path and that python-pptx can open it",
             }],
         }
-    actual = len(prs.slides)
+    slides = list(prs.slides)
+    actual = len(slides)
+    visible = [_slide_paragraph_texts(slide) for slide in slides]
     missing_notes = []
-    for index, slide in enumerate(prs.slides, 1):
+    for index, slide in enumerate(slides, 1):
         notes = ""
         if slide.has_notes_slide:
             frame = slide.notes_slide.notes_text_frame
             notes = frame.text.strip() if frame is not None else ""
         if not notes:
             missing_notes.append(index)
+
+    missing_claims = []
+    for number, claim in sorted((expected_claims or {}).items()):
+        wanted = _normalize_text(claim)
+        if not wanted or not (1 <= number <= actual):
+            continue
+        if wanted in visible[number - 1]:
+            continue
+        found_on = [
+            page for page, texts in enumerate(visible, 1)
+            if page != number and wanted in texts
+        ]
+        row = {"page": number, "claim": claim}
+        if len(found_on) == 1:
+            row["found_on"] = found_on[0]
+        missing_claims.append(row)
+
     problems = []
     if expected_pages and actual != expected_pages:
         problems.append({
@@ -525,11 +589,25 @@ def _check_deck(deck_path, expected_pages):
             "slides": missing_notes,
             "hint": "write real speaker notes per slide (set_notes)",
         })
+    for row in missing_claims:
+        problem = {
+            "issue": "missing_visible_claim",
+            "page": row["page"],
+            "claim": row["claim"],
+            "hint": "put this complete title/paragraph on the expected slide; "
+                    "notes, other slides and substrings do not count. If the "
+                    "slide wording differs, set the plan row's visible_claim "
+                    "to the exact on-slide text.",
+        }
+        if "found_on" in row:
+            problem["found_on"] = row["found_on"]
+        problems.append(problem)
     return {
         "path": deck_path,
         "expected_pages": expected_pages,
         "slide_count": actual,
         "missing_notes": missing_notes,
+        "missing_visible_claims": missing_claims,
         "ok": not problems,
         "problems": problems,
     }
@@ -538,6 +616,8 @@ def _check_deck(deck_path, expected_pages):
 HUMAN_REVIEW = [
     "Confirm each matched claim is actually supported by the cited source; the "
     "checker normalizes text but does not read source content.",
+    "Confirm the visible on-slide claim still means what the planned claim says; "
+    "the deck check only proves the exact text appears on the expected slide.",
     "Confirm confidence/strength labels and every quoted number against the source.",
     "Confirm the narrative order and page count fit the fixed audience/time; page "
     "order is checked structurally, not rhetorically.",
@@ -648,7 +728,13 @@ def check_organization(plan, evidence, deck_path=None):
                 expected_pages = int(plan.get("slide_count") or 0)
             except (TypeError, ValueError):
                 expected_pages = 0
-        deck = _check_deck(deck_path, expected_pages)
+        expected_claims = {}
+        for number, entry in plan_by.items():
+            visible = (_plain_text(entry.get("visible_claim"))
+                       or _plain_text(entry.get("claim")))
+            if visible:
+                expected_claims[number] = visible
+        deck = _check_deck(deck_path, expected_pages, expected_claims)
         problems.extend(dict(p, file="deck") for p in deck["problems"])
 
     return {

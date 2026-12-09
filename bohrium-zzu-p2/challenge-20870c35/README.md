@@ -29,14 +29,16 @@ deck with native notes. Ships the shared python-pptx helper
    The individual `check-plan` / `check-evidence` commands still exist.
 3. Write `spec.json` in the page order chosen, with notes and evidence per page.
 4. Build, render, and visually inspect. Optionally re-run the reconciler with
-   `--deck deck.pptx` to measure slide count and native notes.
+   `--deck deck.pptx` to measure slide count, native notes and the expected
+   visible claim on each page.
 5. Record changes and uncertainty in `result.json` (keep original contract keys).
 
 ## Cross-file organization check
 `check-organization` is the v2 addition. It reads the same `org_plan.json`
-(`pages[].page`, `.claim`, optional `.seconds`) and `evidence_map.json`
-(`pages[].page`, `.claim`, `.source`) formats as before and pairs rows by
-**slide number + normalized claim**. Copy the same claim into both files.
+(`pages[].page`, `.claim`, optional `.visible_claim`, optional `.seconds`)
+and `evidence_map.json` (`pages[].page`, `.claim`, `.source`) formats as
+before and pairs rows by **slide number + normalized claim**. Copy the same
+claim into both files.
 Unicode composition and whitespace are normalized. Numbers, units, signs,
 and wording are compared as written. It reports, with `file`, `page`, and both
 claims where relevant:
@@ -45,7 +47,8 @@ claims where relevant:
 - `missing_claim`, `missing_source`,
 - `claim_mismatch`,
 - `page_order` (rows must be 1..N in presentation order),
-- explicit-timing problems (`invalid_seconds`, `seconds_overflow`).
+- explicit-timing problems (`invalid_seconds`, `seconds_overflow`),
+- `missing_visible_claim` under `--deck` (page + expected text).
 
 Timing is opt-in: if any page has `seconds`, each value must be a positive
 finite number and the sum must be `<= duration_min * 60`. If no page has
@@ -53,13 +56,32 @@ finite number and the sum must be `<= duration_min * 60`. If no page has
 problems are invented).
 
 `--deck deck.pptx` is an optional measured path: it opens the built deck,
-compares its slide count with the number of unique plan pages, and checks
-that every slide has real native speaker notes. Visual order and layout still
-require a real render.
+compares its slide count with the number of unique plan pages, checks that
+every slide has real native speaker notes, and verifies the expected visible
+claim on the expected slide. The expected text is the plan row's optional
+`visible_claim` when present, otherwise its `claim`. The comparison reuses the
+same Unicode/whitespace normalization and requires a **complete** native
+title/paragraph match (grouped shapes and table cells included); it never
+reads speaker notes, never accepts a substring, and never accepts the claim
+just because it appears on an unrelated slide. A missing claim is reported
+with its page and, when the exact text occurs on exactly one other slide,
+that slide as `found_on`. Visual order and layout still require a real render.
+
+### Authoring `visible_claim`
+When the deck title or bullet must be shorter or differently worded than the
+plan claim, add `visible_claim` to that plan row with the **exact on-slide
+text**. Otherwise copy `claim` word-for-word onto the slide. Both are
+compared with only Unicode composition and whitespace normalized, so keep
+numbers, units, signs and wording as they appear. This check only proves the
+text is present; whether the visible wording still means what the source
+supports remains a human review item.
 
 ### What still needs human review
 - Whether a matched claim is **factually supported** by the cited source (the
   checker does not parse source text).
+- Whether the visible on-slide claim still preserves the meaning of the
+  planned claim and the cited source (the deck check only proves the exact
+  text appears on the expected slide).
 - Confidence / strength labels and every quoted number.
 - Whether narrative order and page count fit the fixed audience and time.
 - Whether native notes are accurate, not just present or duplicated slide text.

@@ -64,21 +64,32 @@ slide count. Use those verbatim; do not loosen them.
    non-1..N page order, and explicit per-page `seconds` that are non-positive
    or sum past `duration_min * 60`. A plan with no page `seconds` keeps the
    legacy `check-plan` behaviour. `--deck` checks the measured slide count
-   against the unique plan pages and that every slide has real native notes.
-   The original `check-plan` / `check-evidence` commands still work and still
-   validate each file on its own.
+   against the unique plan pages, that every slide has real native notes, and
+   that the expected visible claim is on the expected slide: it reads native
+   titles/bullets (including grouped shapes and table cells), never speaker
+   notes, and requires a complete title/paragraph match - not a substring.
+   The expected text is the plan row's optional `visible_claim` when present,
+   otherwise its `claim`. When the on-slide title or bullet must be shortened
+   or reworded, set `visible_claim` to that exact on-slide text; otherwise
+   copy the `claim` word-for-word onto the slide. A missing claim is reported
+   with its page and, when the exact text occurs on exactly one other slide,
+   that page as `found_on`. The original `check-plan` / `check-evidence`
+   commands still work and still validate each file on its own.
 
    **Requires human review (the checker cannot decide these):** whether a
-   matched claim is actually supported by the cited source, the confidence /
-   strength labels, whether the narrative order fits the fixed audience and
-   time, and whether native notes are accurate rather than duplicated slide
-   text.
+   matched claim is actually supported by the cited source, whether the
+   visible on-slide wording preserves the planned claim's meaning, the
+   confidence / strength labels, whether the narrative order fits the fixed
+   audience and time, and whether native notes are accurate rather than
+   duplicated slide text.
 
 ## Output contract
 Keep the case's own `output_contract` keys. Minimum honest payload in
 `/app/output`:
 - `org_plan.json` (goal, audience, duration, slide budget, page order, Q&A;
-  optional per-page `seconds` when you want timing checked)
+  optional per-page `seconds` when you want timing checked, and optional
+  per-page `visible_claim` when the exact on-slide title/bullet differs from
+  `claim`)
 - `evidence_map.json` (page -> claim -> source -> strength)
 - editable `deck.pptx` + PDF/PNG preview with native notes
 - `result.json` with `case_id`, status, sources, uncertainty, change records.
