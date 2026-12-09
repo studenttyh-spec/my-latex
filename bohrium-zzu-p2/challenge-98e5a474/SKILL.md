@@ -3,11 +3,15 @@ name: editable-relationship-schematic
 description: Generate or edit source-grounded scientific relationship schematics that stay editable. Use when a task asks for an entity-relationship, concept or evidence schematic where typed relations (activation, inhibition, sequence, causal, association, feedback, containment) must trace to source material, labels must not clip, and the deliverable must include a layered SVG with real text plus checked PNG/PDF exports. Also use for selective source-preserving edits of an existing SVG.
 ---
 
-# Editable relationship schematic
+# Editable relationship schematic (v2)
 
 Build a **reviewable relationship/evidence diagram** from the actual case
 material, not from a template: entities, typed directed relations, evidence
 anchors, legend, citations, editable layered SVG, and honest export results.
+
+v2 keeps v1's generated SVG/PNG/PDF and selective-edit path unchanged, and adds
+one separate integrity gate (`scripts/integrity.py`) so that a bare
+`validate ok` can no longer hide a broken evidence chain.
 
 ## When to use / when not to
 
@@ -27,29 +31,47 @@ illustration, poster layout, or inventing biology/data absent from the source.
   file; never trust a label alone.
 - If the case supplies an initial SVG and asks to keep it editable, prefer the
   selective-edit path (`--source-svg` + `--edits`) over regenerating.
+- Optional `case.expected_edges` (list of `{from,to,rel}`) lets the comparison
+  distinguish a **reversed** edge from a merely misrouted one.
+
+Set `SKILL_DIR` to the directory containing this file, normally `/skills/weekly-skill`.
 
 ## Workflow (do this, in order)
 
-1. **Inspect.** `python3 scripts/run_case.py` never invents a graph. First read
+1. **Inspect.** `python3 "$SKILL_DIR/scripts/run_case.py"` never invents a graph. First read
    the case, list real entities and relations, and record a citation anchor for
    each node and edge (page/section/figure/table). If direction or type is
-   ambiguous, record it under `uncertainty` rather than guessing.
+   ambiguous, record it under `uncertainty` (or set `"unknown": true` on that
+   node/edge) rather than guessing.
 2. **Write a graph spec** (JSON, schema below) into `/app/work/spec.json`.
-3. **Validate before drawing:** `python3 scripts/drawkit.py validate /app/work/spec.json`.
-   Fix every `error`; justify or fix `warning`s (overlap, missing legend,
-   missing evidence, unknown citation id).
-4. **Render + export + result:**
-   `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
+3. **Validate before drawing:** `python3 "$SKILL_DIR/scripts/drawkit.py" validate /app/work/spec.json`.
+   Fix every `error`; treat `warning`s as review items.
+4. **Check integrity before/with drawing:**
+   `python3 "$SKILL_DIR/scripts/integrity.py" check /app/work/spec.json`.
+   This is the gate that v1 lacked. It reports an **error** when an id-shaped
+   anchor such as `ZZ999` is absent from the declared `citations`, when a node
+   or edge has no evidence while `require_evidence` is true, when a citation is
+   only a quoted ID with empty text, or when ids/endpoints/direction are
+   inconsistent. When **no** citation table is declared it does not guess: it
+   emits `unreadable_machine_evidence` uncertainty instead of blocking a
+   drawable result.
+5. **Render + export + result:**
+   `python3 "$SKILL_DIR/scripts/run_case.py" --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
    This writes the editable SVG, attempts PNG/PDF through any discovered
-   renderer, and writes `result.json` preserving all `output_contract` keys and
-   `case_id`.
-5. **Inspect the real preview.** Open the produced PNG/PDF (same source as the
+   renderer, runs the graph-vs-SVG comparison, and writes `result.json`
+   preserving all `output_contract` keys and `case_id` plus an `integrity` block.
+6. **Compare the real preview.** Open the produced PNG/PDF (same source as the
    SVG). Confirm: text is selectable (SVG `<text>`), no clipped labels, arrow
-   heads sit on node boundaries, legend types match the drawn edges.
-6. **Selective edit (if required):** inspect ids with
-   `python3 scripts/drawkit.py inspect /app/output/diagram.svg`, then apply a JSON
-   edit list with `python3 scripts/drawkit.py edit <src.svg> edits.json <out.svg>`.
-   Only targeted ids change; other elements, ids and metadata are preserved.
+   heads sit on node boundaries, legend types match the drawn edges. The
+   integrity block already flags any declared node/edge that was dropped,
+   reversed or misrouted, and any drawn relation missing from the legend.
+7. **Selective edit (if required):** inspect ids with
+   `python3 "$SKILL_DIR/scripts/drawkit.py" inspect /app/output/diagram.svg`, then apply a JSON
+   edit list with `python3 "$SKILL_DIR/scripts/drawkit.py" edit <src.svg> edits.json <out.svg>`.
+   Only targeted ids change. `run_case.py` verifies this with
+   `integrity.check_edit_preservation`: every unrelated id must keep a
+   byte-identical subtree, otherwise the result is marked partial and the exact
+   broken ids are listed.
 
 ## Graph spec schema
 
@@ -57,35 +79,50 @@ illustration, poster layout, or inventing biology/data absent from the source.
 {
   "title": "...", "subtitle": "...", "kind": "relationship_schematic",
   "require_evidence": true,
-  "nodes": [{"id": "N1", "label": "Entity", "type": "entity|claim|method|result|conclusion|question|source|sink|process|step", "evidence": "S1", "shape": "rounded|rect|ellipse|diamond", "pos": [x, y, w, h]}],
-  "edges": [{"id": "E1", "from": "N1", "to": "N2", "rel": "activation|inhibition|sequence|transport|flow|modification|binding|causal|promotion|association|feedback|containment", "label": "promotes", "evidence": "S1"}],
+  "nodes": [{"id": "N1", "label": "Entity", "type": "entity|claim|method|result|conclusion|question|source|sink|process|step", "evidence": "S1", "shape": "rounded|rect|ellipse|diamond", "pos": [x, y, w, h], "unknown": false}],
+  "edges": [{"id": "E1", "from": "N1", "to": "N2", "rel": "activation|inhibition|sequence|transport|flow|modification|binding|causal|promotion|association|feedback|containment", "label": "promotes", "evidence": "S1", "unknown": false}],
   "groups": [{"id": "G1", "label": "Framing", "nodes": ["N1", "N2"]}],
   "legend": [{"rel": "causal", "text": "causal claim"}],
   "encodings": [{"value": "#93c5fd", "label": "low"}],
   "citations": [{"id": "S1", "text": "real source location"}],
-  "sources": ["..."]
+  "sources": ["..."],
+  "unknowns": ["N7"],
+  "expected_edges": [{"from": "N1", "to": "N2", "rel": "activation"}]
 }
 ```
 
 `pos` is optional; omit it to get deterministic layered layout. `containment`
-edges are represented by groups and are not drawn by default.
+edges are represented by groups and are not drawn by default. A node/edge may
+declare `"unknown": true` (or set `"evidence_status": "unknown"`, or list its id
+in `unknowns`) to represent an editorial unknown explicitly instead of leaving a
+silent gap.
 
 ## Commands
 
 ```bash
-python3 scripts/drawkit.py selftest                 # offline end-to-end check
-python3 scripts/drawkit.py validate spec.json
-python3 scripts/drawkit.py render spec.json --svg out.svg --png out.png --pdf out.pdf --case /input/case.json --result /app/output/result.json
-python3 scripts/drawkit.py inspect out.svg
-python3 scripts/drawkit.py edit src.svg edits.json out.svg
-python3 scripts/smoke_demo.py --out ../smoke/<topic>-demo
+python3 "$SKILL_DIR/scripts/drawkit.py" selftest                 # offline render/edit check
+python3 "$SKILL_DIR/scripts/drawkit.py" validate spec.json
+python3 "$SKILL_DIR/scripts/integrity.py" check spec.json        # anchors, ids, semantics
+python3 "$SKILL_DIR/scripts/integrity.py" compare spec.json out.svg --expected expected.json
+python3 "$SKILL_DIR/scripts/integrity.py" preserve before.svg after.svg --changed ids.json
+python3 "$SKILL_DIR/scripts/integrity.py" selftest               # reproduces the v1 failure
+python3 "$SKILL_DIR/scripts/drawkit.py" render spec.json --svg out.svg --png out.png --pdf out.pdf --case /input/case.json --result /app/output/result.json
+python3 "$SKILL_DIR/scripts/drawkit.py" inspect out.svg
+python3 "$SKILL_DIR/scripts/drawkit.py" edit src.svg edits.json out.svg
+python3 "$SKILL_DIR/scripts/smoke_demo.py" --out ../smoke/<topic>-demo
 ```
 
 ## Honest status rules
 
-- `status: ok` only if validation has no errors and requested previews exist.
-- Missing renderer, missing source, ambiguous relation, or unapplied edit =>
-  `status: partial` with an explicit `partial_notes` / `uncertainty` entry.
+- `status: ok` only if validation has no errors, `integrity.ok` is true, and
+  requested previews exist.
+- Missing renderer, missing source, ambiguous relation, unapplied edit, or an
+  integrity error (dropped / reversed / misrouted edge, unknown citation,
+  missing evidence under `require_evidence`, non-unique id, broken edit) =>
+  `status: partial` with the exact unmet check listed in `partial_notes` and the
+  full `integrity` block.
+- `unreadable_machine_evidence` (no citation table declared) is uncertainty,
+  not an error, and must not block a drawable result.
 - Never fabricate a citation, metric, gene, concentration, time point or unit.
 - Never claim a preview exists if no renderer was discovered.
 
@@ -93,7 +130,8 @@ python3 scripts/smoke_demo.py --out ../smoke/<topic>-demo
 
 See `references/CHECKLIST.md`. Minimum bar: every node/edge has a source anchor;
 arrow direction and type are correct; legend covers every drawn relation; all
-label text is real `<text>`; no clipped label; preview inspected.
+label text is real `<text>`; no clipped label; preview inspected; and the
+declared graph matches the produced SVG (nothing dropped, reversed or misrouted).
 
 Always inspect the rendered file: a PNG/PDF from a fallback renderer can omit
 unsupported visual details even when the source parses. Compare each drawn

@@ -102,3 +102,11 @@ contract keys.
 | edit `missing` id | run `inspect` to see actual ids |
 
 Set `PYTHONIOENCODING=utf-8` on Windows if console output garbles CJK.
+
+## Post-render audit
+
+`scripts/integrity.py` checks declared evidence anchors and compares the
+resulting editable SVG with graph nodes, connector endpoints and relation
+classes. A localized edit also reports unrelated SVG changes. Use the report
+to review the actual source and rendered previews. A failed check retains the
+draft SVG and identifies what remains unresolved.

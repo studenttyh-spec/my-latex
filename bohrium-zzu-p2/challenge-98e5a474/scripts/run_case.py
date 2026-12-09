@@ -6,6 +6,11 @@ Topic: editable relationship / evidence schematic. The scientific extraction and
 relationship typing are done by the agent from the real case files; this wrapper
 only performs the reproducible build/validate/render/export/result steps. It never
 invents a graph when the case does not supply or the agent does not pass one.
+
+v2 adds a focused integrity gate on top of drawkit's rendering/export/edit path:
+graph-vs-SVG comparison (dropped / reversed / misrouted nodes and edges, legend)
+and source-preserving edit verification. Integrity problems mark the run partial
+but never prevent the drawable SVG/PNG/PDF from being written.
 """
 import argparse
 import glob
@@ -16,6 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import drawkit  # noqa: E402
+import integrity  # noqa: E402
 
 TOPIC = "editable_relationship_schematic"
 
@@ -68,6 +74,14 @@ def choose_names(case, args):
     return svg or "diagram.svg", png or "preview.png", pdf or "preview.pdf"
 
 
+def _merge_integrity(dst, sub, key):
+    """Copy one integrity sub-report into the top-level record."""
+    dst[key] = sub
+    dst["errors"].extend(sub.get("errors", []))
+    dst["warnings"].extend(sub.get("warnings", []))
+    dst["uncertainty"].extend(sub.get("uncertainty", []))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="%s case runner" % TOPIC)
     ap.add_argument("--input", default="/input")
@@ -104,6 +118,9 @@ def main(argv=None):
     change = []
     spec = {}
     wrote_source = False
+    intg = {"ok": True, "version": integrity.VERSION, "graph": None,
+            "svg": None, "edit": None, "errors": [], "warnings": [],
+            "uncertainty": []}
 
     if args.source_svg and args.edits:
         with open(args.source_svg, "r", encoding="utf-8") as f:
@@ -121,6 +138,19 @@ def main(argv=None):
                 "missing": erep["missing"]}
         change.append({"action": "selective_edit", "source": args.source_svg,
                        "applied": erep["applied"], "missing": erep["missing"]})
+        edit_rep = integrity.check_edit_preservation(
+            src, new_svg, erep["applied"])
+        _merge_integrity(intg, edit_rep, "edit")
+        for broken in edit_rep.get("broken", []):
+            intg["errors"].append({
+                "code": "E_EDIT_UNRELATED", "severity": "error",
+                "ref": broken.get("id"),
+                "message": "unrelated element %s: %s"
+                           % (broken.get("id"), broken.get("reason"))})
+        if not edit_rep["ok"]:
+            status = "partial"
+            notes.append("integrity: %d unrelated id/subtree(s) changed by edit"
+                         % len(edit_rep["broken"]))
         if not args.no_preview:
             exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
     else:
@@ -134,6 +164,18 @@ def main(argv=None):
             if not rep["ok"]:
                 status = "partial"
                 notes.append("validation reported %d error(s)" % rep["errors"])
+            # v2 integrity gate: declared graph and the SVG actually produced.
+            graph_rep = integrity.check_graph(spec)
+            _merge_integrity(intg, graph_rep, "graph")
+            if svg is not None:
+                svg_rep = integrity.compare_graph_to_svg(
+                    spec, svg, expected_edges=case.get("expected_edges"))
+                _merge_integrity(intg, svg_rep, "svg")
+            if intg["errors"]:
+                status = "partial"
+                notes.append("integrity: %d unmet check(s)" % len(intg["errors"]))
+            for msg in graph_rep.get("uncertainty", []):
+                notes.append("uncertainty: " + msg)
             if not args.no_preview:
                 exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
                 if (not exports.get("png")) or (not exports.get("pdf")):
@@ -147,6 +189,7 @@ def main(argv=None):
                          "spec (see SKILL.md) or a case JSON graph field. "
                          "No diagram was invented.")
 
+    intg["ok"] = not intg["errors"]
     if wrote_source:
         artifacts.update(editable_source=out_svg, export_svg=out_svg)
         if not exports.get("png") or not exports.get("pdf"):
@@ -156,7 +199,11 @@ def main(argv=None):
         artifacts["export_png"] = out_png
     if exports.get("pdf"):
         artifacts["export_pdf"] = out_pdf
-    values = {"editable_source": artifacts.get("editable_source"), "export_svg": artifacts.get("export_svg"),
+    uncertainty = case.get("uncertainty", []) if isinstance(
+        case.get("uncertainty"), list) else []
+    uncertainty = list(uncertainty) + list(intg["uncertainty"])
+    values = {"editable_source": artifacts.get("editable_source"),
+              "export_svg": artifacts.get("export_svg"),
               "export_png": artifacts.get("export_png"),
               "export_pdf": artifacts.get("export_pdf"),
               "artifacts": artifacts,
@@ -164,13 +211,14 @@ def main(argv=None):
                   "Built from a validated graph spec" if rep.get("ok")
                   else "No valid spec / partial build"),
               "sources": case.get("sources") or ((spec or {}).get("citations", []) if isinstance(spec, dict) else []),
-              "uncertainty": case.get("uncertainty", []) if isinstance(
-                  case.get("uncertainty"), list) else [],
+              "uncertainty": uncertainty,
+              "integrity": intg,
               "change_record": change}
     result = drawkit.build_result(case_path if os.path.isfile(case_path) else None,
                                   values, status=status, validation=rep,
                                   notes=notes, case_id=case_id)
     status = result["status"]
+    result["integrity"] = intg
     result_path = os.path.join(args.output, "result.json")
     drawkit._write(result_path, json.dumps(result, ensure_ascii=False, indent=2))
     drawkit._write(os.path.join(args.work, "run_log.json"), json.dumps({
@@ -179,11 +227,11 @@ def main(argv=None):
         "task_md_found": os.path.isfile(task_path),
         "task_chars": len(task_text), "case_id": case_id,
         "status": status, "notes": notes, "exports": exports,
-        "artifacts": artifacts, "result": result_path,
+        "artifacts": artifacts, "integrity": intg, "result": result_path,
     }, ensure_ascii=False, indent=2))
     print(json.dumps({"topic": TOPIC, "status": status, "result": result_path,
                       "artifacts": artifacts, "validation": rep,
-                      "exports": exports, "notes": notes},
+                      "integrity": intg, "exports": exports, "notes": notes},
                      ensure_ascii=False, indent=2))
     return 0 if status == "ok" else (1 if status == "partial" else 2)
 
