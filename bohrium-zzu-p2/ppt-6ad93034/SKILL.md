@@ -81,10 +81,18 @@ When the task is a targeted edit to a supplied deck on its own layout, run
 An edit plan is an array of items such as
 `{"slide": 2, "shape_id": 4, "before": "Original phrase", "after": "Revised phrase"}`.
 For a note use `"target": "notes"` with the same slide and exact text fields.
-Inspect shape IDs using python-pptx, and verify each old phrase is unique.
+Inspect shape IDs using python-pptx. Each `before` must occur exactly once in
+that text frame; `target: "notes"` edits speaker notes with the same rules.
 The helper preserves untouched native objects and retains text run formatting.
-For text split across styled runs, work from the original deck manually and
-verify the affected spans; a rejected edit does not write a new deck.
+A `before` phrase may span several styled runs **inside one paragraph**: only the
+matched span changes, the new text inherits the first matched run's style, the
+prefix/suffix keep their own runs, and fully covered middle or emptied runs are
+removed (no merging, no global replace). One-run matches behave as before. Absent
+or repeated phrases, spans crossing a paragraph or line break, unknown or
+ambiguous shape IDs, an empty plan, and an existing `OUT.pptx` are rejected with
+a clear error; the source file is never modified and no partial deck is written.
+Grouped shapes are not traversed, so ungroup or edit them manually. Record the
+round with `python3 "$SKILL_DIR/scripts/ppt_kit.py" diff START.pptx OUT.pptx`.
 
 When the assignment specifies a different target template, build on that
 actual template after inventorying the source. Run

@@ -27,6 +27,24 @@ synthetic fixtures.
 5. `py -3 scripts/ppt_kit.py diff deck_v1.pptx deck_v2.pptx` -> record the round.
 6. Render and visually check.
 
+## Native deck edit (targeted, keeps the original file)
+`py -3 scripts/native_deck.py edit START.pptx EDITS.json OUT.pptx`
+
+- plan: `[{"slide":2,"shape_id":4,"before":"exact phrase","after":"new text"}]`,
+  or add `"target":"notes"` to edit speaker notes.
+- `before` must occur exactly once in that text frame. It may span several styled
+  runs in one paragraph: only the matched span is rewritten, the new text inherits
+  the first matched run's style, the prefix/suffix keep their own runs and styles,
+  fully covered middle or emptied runs are dropped, and runs are never merged or
+  globally replaced. One-run matches behave exactly as before.
+- Clear errors (no output written) for absent/repeated text, cross-paragraph or
+  line-break spans, unknown/ambiguous shape IDs, an empty plan, or an existing
+  `OUT.pptx`. The source archive is never modified. Text inside grouped shapes is
+  not traversed, so ungroup or edit those manually.
+- Verify a round with `py -3 scripts/ppt_kit.py diff START.pptx OUT.pptx`.
+- Local red/green regression (synthetic, run from the repository root):
+  `py -3 qa/regression_multirun.py`; details in `qa/README.md`.
+
 ## Example
 `examples/example_invocation.md` runs a generation + one edit round on
 `fixtures/` and prints the diff command. Fixture material is synthetic and safe.
