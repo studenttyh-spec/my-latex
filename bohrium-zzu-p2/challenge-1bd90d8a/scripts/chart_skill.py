@@ -345,16 +345,18 @@ def cmd_run_case(args):
             "path": resolved_spec_path,
             "sha256": sha256_file(resolved_spec_path),
         }
+        result["source_rows_used"] = sorted({point["y"]["row"] for point in result["bindings"]})
         attach_case_context(result, case, args.case, task_path)
         write_result(args.out, result)
         _print({
-            "status": "ok",
+            "status": result["status"],
             "case_id": result.get("case_id"),
             "artifacts": result["artifacts"],
             "n_points": len(result["bindings"]),
             "case_keys": result.get("case_keys"),
+            "unresolved_contract_fields": result.get("unresolved_contract_fields", []),
         })
-        return 0
+        return 0 if result["status"] == "ok" else 1
     except ChartError as error:
         result = assemble_error("generate", error, spec=spec,
                                 case_id=(case or {}).get("case_id"))

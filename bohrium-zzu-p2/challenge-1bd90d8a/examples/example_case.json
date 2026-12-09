@@ -2,8 +2,9 @@
   "case_id": "example-run-synthetic",
   "spec_file": "synthetic_physics.line.spec.json",
   "output_contract": {
-    "required_artifacts": ["figure.svg", "figure.png", "figure.pdf", "result.json"],
-    "figure_format": "editable SVG with native text plus PNG/PDF previews",
-    "notes": "Synthetic illustrative input; not an official case and not a measurement."
+    "editable_source": "Path to a real, editable SVG generated from the provided synthetic chart spec.",
+    "preview_png": "Path to a real rendered PNG.",
+    "export_pdf": "Path to a real PDF export.",
+    "source_rows_used": "Physical observation rows used in the rendered figure."
   }
 }

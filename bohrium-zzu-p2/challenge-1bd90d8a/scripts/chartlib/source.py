@@ -243,6 +243,40 @@ def resolve_channel(channel, table, where):
     return records
 
 
+def _check_observation_rows(first, second, first_name, second_name, series_id):
+    for index, (left, right) in enumerate(zip(first, second), 1):
+        if left["row"] == right["row"]:
+            continue
+        raise ChartError(
+            "OBSERVATION_ROW_MISMATCH",
+            f"Series {series_id!r} point {index}: {first_name} uses source row "
+            f"{left['row']} but {second_name} uses {right['row']}. "
+            "Select the same observations in the same order.",
+            {"series": series_id, "point": index, "first_channel": first_name,
+             "first_row": left["row"], "second_channel": second_name,
+             "second_row": right["row"]},
+        )
+
+
+def _check_error_unit(series, axis):
+    error_axis = axis + "err"
+    unit = series[axis].get("unit")
+    error_unit = series[error_axis].get("unit")
+    if not unit or not error_unit:
+        return
+    unit_label = " ".join(unit.replace("µ", "μ").split())
+    error_label = " ".join(error_unit.replace("µ", "μ").split())
+    if unit_label != error_label:
+        raise ChartError(
+            "ERROR_UNIT_MISMATCH",
+            f"Series {series['id']!r} specifies {unit!r} for {axis} but "
+            f"{error_unit!r} for {error_axis}. Supply a source-verified "
+            "uncertainty column in the observation's units.",
+            {"series": series["id"], "data_channel": axis, "unit": unit,
+             "error_channel": error_axis, "error_unit": error_unit},
+        )
+
+
 def resolve_series(spec, base_dir=None):
     """Resolve every series channel, enforcing lengths and error semantics."""
     table = load_source(spec["source"], base_dir)
@@ -292,6 +326,13 @@ def resolve_series(spec, base_dir=None):
                 f"series[{sid}] x and y select different numbers of rows.",
                 {"x": len(x), "y": len(y)},
             )
+        _check_observation_rows(x, y, "x", "y", sid)
+        if yerr is not None:
+            _check_observation_rows(y, yerr, "y", "yerr", sid)
+            _check_error_unit(item, "y")
+        if xerr is not None:
+            _check_observation_rows(x, xerr, "x", "xerr", sid)
+            _check_error_unit(item, "x")
         results.append({
             "spec": item, "x": x, "y": y, "yerr": yerr, "xerr": xerr,
         })

@@ -105,6 +105,14 @@ For an `ok` run the output directory contains:
 `run-case` also copies `case_id`, maps real artifact/evidence values to original `output_contract` fields,
 records `case_keys` and the `task.md` SHA-256. Complete case-specific unknown fields from actual outputs; keep unresolvable fields null or a case-valid partial value.
 
+## Observation checks
+
+Every observation and its uncertainty must bind the same physical source row
+after resolving row selectors or keys. Filtering or reversing the order is
+permitted when all series channels use the same resulting order. Incompatible
+explicit error and observation units are rejected. If a unit is absent, carry
+the omission into the audit; the tool does not infer a conversion.
+
 ## Error semantics (never infer)
 
 The renderer rejects, without writing a figure:
