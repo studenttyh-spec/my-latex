@@ -1,0 +1,16 @@
+{
+  "style": {
+    "grid": false,
+    "legend_position": "upper right"
+  },
+  "chart": {
+    "title": "Synthetic resistivity vs temperature (revised style)"
+  },
+  "series": [
+    {
+      "id": "s0",
+      "color": "#c0392b",
+      "marker": "s"
+    }
+  ]
+}

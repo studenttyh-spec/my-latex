@@ -1,0 +1,6 @@
+temperature_K,resistivity_uOhm_cm,resistivity_err_uOhm_cm,carrier_density_cm3
+100,1.20,0.05,8.1e19
+150,1.65,0.06,6.4e19
+200,2.30,0.08,5.2e19
+250,3.10,0.09,4.3e19
+300,4.05,0.11,3.7e19

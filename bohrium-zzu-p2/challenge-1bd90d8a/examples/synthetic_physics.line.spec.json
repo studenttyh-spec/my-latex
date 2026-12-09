@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.0",
+  "case_id": "example-line",
+  "chart": {
+    "type": "line",
+    "title": "Synthetic resistivity versus temperature",
+    "subtitle": "Vertical bars show source-provided illustrative ± magnitudes."
+  },
+  "source": {
+    "kind": "csv",
+    "path": "synthetic_physics.csv",
+    "origin": "Synthetic illustrative data created for this Skill; not a real measurement."
+  },
+  "series": [
+    {
+      "id": "s0",
+      "name": "Synthetic sample A",
+      "symbol": "circle",
+      "color": "#1f5f99",
+      "marker": "o",
+      "linestyle": "-",
+      "x": {
+        "field": "temperature_K",
+        "rows": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "type": "number",
+        "unit": "K"
+      },
+      "y": {
+        "field": "resistivity_uOhm_cm",
+        "rows": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "type": "number",
+        "unit": "uOhm cm",
+        "expected": [
+          1.2,
+          1.65,
+          2.3,
+          3.1,
+          4.05
+        ]
+      },
+      "yerr": {
+        "field": "resistivity_err_uOhm_cm",
+        "rows": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "type": "number",
+        "unit": "uOhm cm",
+        "expected": [
+          0.05,
+          0.06,
+          0.08,
+          0.09,
+          0.11
+        ]
+      }
+    }
+  ],
+  "axes": {
+    "x": {
+      "scale": "linear",
+      "label": {
+        "text": "Temperature",
+        "unit": "K"
+      }
+    },
+    "y": {
+      "scale": "linear",
+      "label": {
+        "text": "Resistivity",
+        "unit": "uOhm cm"
+      }
+    }
+  },
+  "legend": {
+    "show": true,
+    "position": "upper left",
+    "entries": [
+      {
+        "series": "s0",
+        "label": "Synthetic sample A",
+        "symbol": "circle"
+      }
+    ]
+  },
+  "error_semantics": {
+    "yerr": "provided",
+    "message": "Vertical bars come only from resistivity_err_uOhm_cm; nothing is inferred."
+  },
+  "style": {
+    "figure_width_in": 6.2,
+    "figure_height_in": 4.2,
+    "dpi": 300,
+    "grid": true,
+    "formats": [
+      "svg",
+      "png",
+      "pdf"
+    ]
+  }
+}

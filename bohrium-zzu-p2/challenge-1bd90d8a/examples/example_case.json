@@ -1,0 +1,9 @@
+{
+  "case_id": "example-run-synthetic",
+  "spec_file": "synthetic_physics.line.spec.json",
+  "output_contract": {
+    "required_artifacts": ["figure.svg", "figure.png", "figure.pdf", "result.json"],
+    "figure_format": "editable SVG with native text plus PNG/PDF previews",
+    "notes": "Synthetic illustrative input; not an official case and not a measurement."
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "case_id": "example-scatter",
+  "chart": {
+    "type": "scatter",
+    "title": "Synthetic carrier density vs temperature (illustrative)"
+  },
+  "source": {
+    "kind": "csv",
+    "path": "synthetic_physics.csv",
+    "origin": "Synthetic illustrative data created for this Skill; not a real measurement."
+  },
+  "series": [
+    {
+      "id": "s0",
+      "name": "Synthetic sample A",
+      "symbol": "square",
+      "color": "#2a7f62",
+      "marker": "s",
+      "linestyle": "None",
+      "x": {
+        "field": "temperature_K",
+        "rows": [1, 2, 3, 4, 5],
+        "type": "number",
+        "unit": "K"
+      },
+      "y": {
+        "field": "carrier_density_cm3",
+        "rows": [1, 2, 3, 4, 5],
+        "type": "number",
+        "unit": "cm^-3"
+      }
+    }
+  ],
+  "axes": {
+    "x": {"scale": "linear", "label": {"text": "Temperature", "unit": "K"}},
+    "y": {"scale": "log", "label": {"text": "Carrier density", "unit": "cm^-3"}}
+  },
+  "legend": {
+    "show": true,
+    "position": "upper right",
+    "entries": [
+      {"series": "s0", "label": "Synthetic sample A", "symbol": "square"}
+    ]
+  },
+  "style": {
+    "figure_width_in": 6.2,
+    "figure_height_in": 4.2,
+    "dpi": 300,
+    "grid": true,
+    "formats": ["svg", "png", "pdf"]
+  }
+}

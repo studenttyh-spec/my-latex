@@ -1,0 +1,116 @@
+# source-value-chart
+
+**Version:** 1.0.0
+**Status:** implementation complete; local smoke executed only where Python +
+matplotlib are available (see "Smoke").
+
+A compact, agent-callable Skill that turns a declared source table into an
+editable scientific data chart and supports rigorous, source-preserving
+revisions. It is deliberately narrow: bounded chart types, explicit
+field/physical-row binding, and fail-closed validation instead of guesswork.
+
+## Dependencies
+
+- Python 3.9 or newer
+- `matplotlib` >= 3.5 (rendering only; parsing/validation uses the standard
+  library and works without matplotlib)
+- No network access, no external services, no credentials.
+
+Install:
+
+```bash
+python -m pip install "matplotlib>=3.5"
+```
+
+## Layout
+
+```text
+SKILL.md                     agent-facing instructions (valid YAML frontmatter)
+README.md                    this file
+scripts/chart_skill.py       CLI: inspect | validate | render | revise | run-case
+scripts/chartlib/            spec, source, render, verify, result modules
+examples/                    safe synthetic physics/materials example inputs
+references/                  schema, extension guide, review checklist
+```
+
+## Quick start
+
+```bash
+# 1. inspect the real source without inventing content
+python scripts/chart_skill.py inspect --source examples/synthetic_physics.csv
+
+# 2. validate then render a spec
+python scripts/chart_skill.py validate --spec examples/synthetic_physics.line.spec.json
+python scripts/chart_skill.py render \
+  --spec examples/synthetic_physics.line.spec.json \
+  --out /app/output
+
+# 3. source-preserving revision (design-only patch)
+python scripts/chart_skill.py revise \
+  --base examples/synthetic_physics.line.spec.json \
+  --patch examples/revise_style.patch.json \
+  --out /app/output-revised
+
+# 4. full runtime case (writes /app/output/result.json)
+python scripts/chart_skill.py run-case \
+  --case /input/case.json --task /input/task.md \
+  --spec /app/work/spec.json --work /app/work --out /app/output
+```
+
+Artifacts per successful run: `figure.svg` (native text + binding metadata),
+`figure.png` (300 DPI), `figure.pdf`, `binding.json`, `result.json`.
+
+## Input contract (spec)
+
+A spec is an independent JSON document. The minimum is `schema_version`,
+`chart`, `source`, and `series` (each with explicit `x` and `y` channels).
+
+- `source.kind: "csv"` uses `path` (relative to the spec, or absolute) and an
+  optional expected `sha256`; `source.kind: "inline"` uses `columns` + `rows`.
+- `source.origin` is required provenance ("synthetic example ..." or a case/file
+  reference). Missing provenance fails closed.
+- A channel is `{field, rows | keys, type?, unit?, expected?}`. `rows` are
+  **1-based physical data rows excluding the header**. `keys` bind through an
+  explicit `key_field`. `expected` values are checked for exactness/tolerance.
+- Errors are only plotted from explicit `yerr`/`xerr` channels. `infer: true` is
+  rejected.
+
+Full schema and failure codes: `references/spec_schema.md`.
+
+## Fail-closed behaviour
+
+On any missing/inconsistent cell, field, row, key, error column, provenance or
+source hash, the process exits non-zero and writes a `result.json` with
+`status: "error"` and a stable error code. No partial figure is presented as
+valid. Unsupported chart types are rejected with a pointer to
+`references/extension_guide.md` rather than silently approximated.
+
+## Revision guarantees
+
+`revise` loads the real starting spec, applies only allow-listed design fields,
+re-resolves both versions, and refuses to render if any x/y/error value differs.
+It records: the base and patch SHA-256, the design change list, a value-invariant
+signature match, and a measured PNG changed-pixel fraction between base and
+revised renders (a heuristic indicator of a minimal design change).
+
+## Limitations
+
+- Automatic scope: line/bar/scatter/error-bar with linear or log axes. Heatmaps,
+  box/violin, contours, multi-panel composites, annotations/significance marks
+  and asymmetric errors require the documented matplotlib extension.
+- Binding uses field + physical row/key selection; it does not parse arbitrary
+  Excel/PDF tables. Convert or provide an inline table.
+- CJK text needs a CJK font installed and listed in `style.font_family`;
+  otherwise matplotlib may render missing-glyph boxes. The tool warns, it cannot
+  install fonts.
+- Pixel-delta and "native text present" checks are structural checks, not
+  scientific correctness or journal-compliance certificates.
+- The shipped examples are **synthetic**, not real measurements.
+
+## Smoke
+
+The attached synthetic data are sufficient to reproduce a valid line
+figure and a style-only revision using the quick start. In local regression,
+the renderer also rejected an incorrect expected value, an out-of-range row,
+a source hash mismatch, missing provenance and a patch that changed a source
+binding. These are local checks on synthetic inputs.

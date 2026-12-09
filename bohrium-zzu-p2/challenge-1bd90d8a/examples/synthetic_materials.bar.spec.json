@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "case_id": "example-bar",
+  "chart": {
+    "type": "bar",
+    "title": "Synthetic band gaps by phase (illustrative)"
+  },
+  "source": {
+    "kind": "csv",
+    "path": "synthetic_materials.csv",
+    "origin": "Synthetic illustrative data created for this Skill; not a real measurement."
+  },
+  "series": [
+    {
+      "id": "s0",
+      "name": "Band gap",
+      "symbol": "diamond",
+      "color": "#7b5aa6",
+      "marker": "D",
+      "linestyle": "None",
+      "x": {
+        "field": "phase",
+        "rows": [1, 2, 3, 4],
+        "type": "category",
+        "unit": ""
+      },
+      "y": {
+        "field": "band_gap_eV",
+        "rows": [1, 2, 3, 4],
+        "type": "number",
+        "unit": "eV"
+      },
+      "yerr": {
+        "field": "band_gap_err_eV",
+        "rows": [1, 2, 3, 4],
+        "type": "number",
+        "unit": "eV"
+      }
+    }
+  ],
+  "axes": {
+    "x": {"scale": "linear", "label": {"text": "Synthetic phase", "unit": ""}},
+    "y": {"scale": "linear", "label": {"text": "Band gap", "unit": "eV"}}
+  },
+  "legend": {
+    "show": true,
+    "position": "upper left",
+    "entries": [
+      {"series": "s0", "label": "Synthetic band gap", "symbol": "diamond"}
+    ]
+  },
+  "error_semantics": {
+    "yerr": "provided",
+    "message": "Error bars come only from band_gap_err_eV."
+  },
+  "style": {
+    "figure_width_in": 6.2,
+    "figure_height_in": 4.2,
+    "dpi": 300,
+    "grid": true,
+    "formats": ["svg", "png", "pdf"]
+  }
+}

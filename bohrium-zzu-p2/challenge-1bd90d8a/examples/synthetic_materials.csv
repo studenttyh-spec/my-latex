@@ -1,0 +1,5 @@
+phase,band_gap_eV,band_gap_err_eV
+alpha,1.12,0.03
+beta,1.45,0.04
+gamma,0.98,0.02
+delta,1.70,0.05
