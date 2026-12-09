@@ -267,6 +267,7 @@ def _chart_info(chart, slide, shape):
     series = _parse_chart_series(xml_bytes)
     return {
         "part": part,
+        "shape_id": shape.shape_id,
         "chart_type": chart_type,
         "xml_sha256": sha256_bytes(xml_bytes),
         "series_count": len(series),
@@ -495,6 +496,11 @@ def _series_tuple(chart):
              tuple(ser.get("values") or [])) for ser in chart.get("series", [])]
 
 
+def _chart_identity(chart):
+    """Exact identity used to pre-pair genuinely unchanged charts."""
+    return chart.get("xml_sha256"), chart.get("chart_type"), tuple(_series_tuple(chart))
+
+
 def _slide_text(slide):
     """All visible text plus table cells, for numeric preservation checks."""
     parts = [t["text"] for t in slide["texts"]]
@@ -587,6 +593,27 @@ def diff(source, destination, target=None):
     charts = []
     for slide_no in sorted(set(ca) | set(cb)):
         xs, ys = ca.get(slide_no, []), cb.get(slide_no, [])
+        # Pre-pair identically retained charts before positional comparison so
+        # a source chart kept after an earlier extra target chart is reported
+        # retained, not as a change caused by the shifted index.
+        y_buckets = {}
+        for j, y in enumerate(ys):
+            y_buckets.setdefault(_chart_identity(y), []).append(j)
+        paired_x, paired_y = set(), set()
+        for i, x in enumerate(xs):
+            bucket = y_buckets.get(_chart_identity(x))
+            if not bucket:
+                continue
+            j = bucket.pop(0)
+            paired_x.add(i)
+            paired_y.add(j)
+            y = ys[j]
+            charts.append({"slide": slide_no, "chain": y["chain"],
+                           "status": "retained",
+                           "source_type": x["chart_type"], "destination_type": y["chart_type"],
+                           "chart_xml_changed": False})
+        xs = [x for i, x in enumerate(xs) if i not in paired_x]
+        ys = [y for j, y in enumerate(ys) if j not in paired_y]
         for i in range(max(len(xs), len(ys))):
             if i >= len(xs):
                 charts.append({"slide": slide_no, "chain": ys[i]["chain"],

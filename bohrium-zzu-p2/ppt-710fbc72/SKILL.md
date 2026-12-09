@@ -52,6 +52,18 @@ fallback rather than inventing one.
    original images without stretching and migrate native charts, tables and
    notes when supported. If a required native object cannot be moved, keep
    the editable partial file and record exactly what is missing.
+
+   To migrate a chart, run `inventory.py inspect SOURCE.pptx` and select its
+   actual slide number and `shape_id` from the chart record. Choose a free box
+   on the assigned target slide. After `build`, apply a JSON plan with
+   `source_slide`, `source_shape_id`, `target_slide` and `box_emu`
+   (left, top, width, height in EMU). Slide numbers are 1-based.
+   ```sh
+   python3 "$SKILL_DIR/scripts/native_deck.py" transfer-chart SOURCE.pptx      BASE.pptx CHART_PLAN.json OUT.pptx > chart_transfer.json
+   ```
+   The next transfer uses the preceding output as its base. Keep each transfer
+   report with the adaptation log. Confirm both the data and the final rendered
+   axes, labels and placement.
 3. After writing the first usable deck, compare source content separately
    from compliance with the assigned template:
    ```sh
@@ -81,9 +93,9 @@ Keep the case's own `output_contract` keys. Minimum honest payload in
 - Out: template-adapted editable pptx + preview + preservation record.
 
 ## Limitations (honest)
-- Charts, SmartArt, equations and embedded OLE are **not** edited here; keep the
-  original image/object and state the limitation rather than rasterizing or
-  silently reshaping it.
+- Chart transfer supports top-level standard charts with one embedded XLSX
+  workbook. Record grouped charts, external links, additional chart parts,
+  SmartArt, equations and embedded OLE that require local editing in PowerPoint.
 - If a required layout is absent, the skill reports the fallback it used.
 - Overflow is an estimate; preservation of *rendering* is only confirmed by a
   real LibreOffice/peer render.
