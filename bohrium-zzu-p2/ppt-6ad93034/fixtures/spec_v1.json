@@ -1,0 +1,28 @@
+{
+  "case_id": "SYNTHETIC-GEN-EDIT",
+  "audience": "lab group meeting",
+  "duration_min": 8,
+  "slide_count": 4,
+  "pages": [
+    {"layout": "title", "title": "Blue light raises lettuce germination",
+     "subtitle": "Synthetic generation/editing demo",
+     "notes": ["Lead with the endpoint result.", "Keep it to one sentence."],
+     "evidence": {"page": 1, "claim": "A blue-light pulse raised 7-day germination.", "source": "Sec.5 Conclusion"}},
+    {"layout": "content", "title": "Design",
+     "bullets": ["Question: does a short blue pulse change germination?",
+                 "Groups: dark control, blue pulse, red pulse (n=60 each)",
+                 "Outcome: radicle >= 2 mm at 7 days"],
+     "notes": ["Highlight the red-light control.", "alpha = 0.05."],
+     "evidence": {"page": 2, "claim": "A controlled assay compared dark, blue and red groups.", "source": "Sec.2 Methods"}},
+    {"layout": "content", "title": "Result",
+     "bullets": ["Dark 70.0% -> blue 90.0% (p = 0.011)",
+                 "Red 73.3% vs dark 70.0% (p = 0.840)",
+                 "Table 1: final germination count"],
+     "notes": ["Point to Table 1 for the final counts.", "Do not over-claim the effect size."],
+     "evidence": {"page": 3, "claim": "Blue raised germination; red was close to dark.", "source": "Table 1"}},
+    {"layout": "content", "title": "Limitations",
+     "bullets": ["Receptor identity not tested", "Vigour beyond germination unknown"],
+     "notes": ["Close honestly.", "Expect a mechanism question."],
+     "evidence": {"page": 4, "claim": "Mechanism and vigour were not measured.", "source": "Sec.4 Limitations"}}
+  ]
+}

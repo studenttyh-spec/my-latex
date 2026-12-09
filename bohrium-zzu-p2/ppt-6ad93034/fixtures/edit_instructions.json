@@ -1,0 +1,11 @@
+{
+  "case_id": "SYNTHETIC-GEN-EDIT",
+  "basis_version": "v1",
+  "instructions": [
+    {"page": 3, "action": "compress", "target_bullets": 2,
+     "note": "Merge the red-light line into a single clause; keep numbers and p-values."},
+    {"page": 3, "action": "retarget_audience", "audience": "non-specialist reviewers",
+     "note": "Expand the statistical phrase to plain language, keep symbols unchanged."}
+  ],
+  "expected_effect": "page 3 becomes clearer without changing any numeric value or figure number"
+}

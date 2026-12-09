@@ -1,0 +1,18 @@
+{
+  "case_id": "SYNTHETIC-TEMPLATE-ADAPT",
+  "note": "Same content as the synthetic paper; fonts/colours intentionally unset so the assigned template's theme is inherited.",
+  "pages": [
+    {"layout": "title", "title": "Blue light raises lettuce germination",
+     "subtitle": "Adapted to the assigned template (synthetic demo)",
+     "notes": ["State that fonts/colours come from the assigned template."],
+     "evidence": {"page": 1, "claim": "Blue-light pulse raised 7-day germination.", "source": "Sec.5 Conclusion"}},
+    {"layout": "content", "title": "Design and key values",
+     "bullets": ["Dark control: 70.0%", "Blue pulse: 90.0% (p = 0.011)", "Red pulse: 73.3% vs 70.0% (p = 0.840)", "n = 60 per group"],
+     "notes": ["Read the values exactly as in the source; do not round."],
+     "evidence": {"page": 2, "claim": "Controlled groups with the reported endpoints.", "source": "Sec.2 / Table 1"}},
+    {"layout": "content", "title": "Figure and limitations",
+     "bullets": ["Table 1: final germination count (number unchanged)", "Receptor identity not tested", "Vigour beyond germination unknown"],
+     "notes": ["Figure is placed contained, not stretched.", "Charts/equations are kept as original objects."],
+     "evidence": {"page": 3, "claim": "Only the 7-day comparison is available; mechanism remains open.", "source": "Table 1 / Sec.4"}}
+  ]
+}

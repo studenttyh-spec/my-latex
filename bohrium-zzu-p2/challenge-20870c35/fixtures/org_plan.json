@@ -1,0 +1,21 @@
+{
+  "case_id": "SYNTHETIC-ORG",
+  "goal": "Summarize the synthetic comparison and identify what a follow-up should test.",
+  "audience": "lab group meeting",
+  "audience_notes": "Knows germination biology; will question the control and the mechanism.",
+  "duration_min": 8,
+  "slide_count": 5,
+  "claim_strength_policy": "Use observed differences and comparison bounds; keep mechanism unresolved.",
+  "qa_prep": [
+    {"question": "Why red light as control?", "backup": "Slide 4 + Sec.2 Methods", "answer_point": "Provides an additional comparison. It cannot establish a colour-specific mechanism."},
+    {"question": "Is 20 percentage points real or noise?", "backup": "Table 1, p=0.011", "answer_point": "Two-sided Fisher exact test (unadjusted), n=60 per group."},
+    {"question": "Does it survive to vigour?", "backup": "Sec.4 Limitations", "answer_point": "Not measured; proposed follow-up."}
+  ],
+  "pages": [
+    {"page": 1, "claim": "Blue light raised lettuce germination in a controlled assay.", "role": "hook"},
+    {"page": 2, "claim": "The experiment includes a red-light comparator.", "role": "design"},
+    {"page": 3, "claim": "Blue pulse raised germination 70.0% to 90.0% (p=0.011).", "role": "primary result"},
+    {"page": 4, "claim": "The observed red and dark results were close (73.3% vs 70.0%).", "role": "control"},
+    {"page": 5, "claim": "Mechanism and vigour remain untested.", "role": "limitation"}
+  ]
+}

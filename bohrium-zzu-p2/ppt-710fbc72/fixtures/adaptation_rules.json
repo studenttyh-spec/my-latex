@@ -1,0 +1,17 @@
+{
+  "case_id": "SYNTHETIC-TEMPLATE-ADAPT",
+  "preserve": {
+    "theme_fonts": true,
+    "slide_size": true,
+    "media_assets": true,
+    "key_values": ["70.0%", "90.0%", "p = 0.011", "73.3%", "p = 0.840", "Table 1", "%", "n = 60"]
+  },
+  "figure_policy": "contain (never stretch); keep caption and figure number",
+  "unsupported_objects": {
+    "charts": "keep original object, record limitation",
+    "equations": "keep original object, record limitation",
+    "smartart": "keep original object, record limitation",
+    "ole": "keep original object, record limitation"
+  },
+  "layout_absence_policy": "record the fallback layout actually used; do not invent a layout"
+}

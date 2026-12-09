@@ -1,0 +1,44 @@
+# academic-deck-generation-editing skill package
+
+- **Package id:** `ppt-6ad93034`
+- **Version:** 0.1.0 (2026-12)
+- **Topic:** 学术 PPT 生成与编辑 - generate + iterate an academic deck.
+- **License:** text-only, no binaries shipped. Assets generated at runtime.
+
+## What it is
+A narrow Skill for generating a deck from a paper and then editing it in
+recorded rounds (compress/expand/audience/language/figure swap) while keeping
+terms, symbols and figure numbers identical to the source. Ships the shared
+python-pptx helper `scripts/ppt_kit.py` (build + `diff` + evidence checks) and
+synthetic fixtures.
+
+## Dependencies / discovery
+- Python 3.9+; on Windows use `py -3` (`python` may be legacy 2.x).
+- `python-pptx >= 0.6.21`: `py -3 -m pip install python-pptx`.
+- PDF text: preinstalled `pdfplumber`/`pymupdf` or extraction from `task.md`.
+- Preview: LibreOffice `soffice --headless --convert-to pdf` or advertised peer.
+- Discover tools at runtime; never assume.
+
+## Application
+1. `py -3 scripts/ppt_kit.py inspect <tpl.pptx>`
+2. Write `spec.json` (page roles, claims, bullets, pictures, notes, evidence).
+3. `py -3 scripts/ppt_kit.py build --template <tpl> --spec spec.json --out deck_v1.pptx`
+4. Apply edits to a copy of the spec; rebuild `deck_v2.pptx`.
+5. `py -3 scripts/ppt_kit.py diff deck_v1.pptx deck_v2.pptx` -> record the round.
+6. Render and visually check.
+
+## Example
+`examples/example_invocation.md` runs a generation + one edit round on
+`fixtures/` and prints the diff command. Fixture material is synthetic and safe.
+
+## Diagnostics
+- `py -3 scripts/ppt_kit.py diff <v1.pptx> <v2.pptx>`
+- `py -3 scripts/ppt_kit.py inspect <deck.pptx>`
+- `py -3 scripts/ppt_kit.py check-evidence fixtures/evidence_map.json`
+- Smoke: `py -3 ../smoke/smoke_test.py --mode generation-editing`
+
+## Limitations
+- No rendering inside the package; overflow is an estimate.
+- Cannot edit charts/SmartArt/equations; keep the original figure image.
+- Version diff is text+notes level, not pixel-perfect layout diff.
+- No fabricated science, metrics or citations.

@@ -1,0 +1,73 @@
+---
+name: evidence-based-report-organization
+description: Organize given research material into a purpose-built academic talk - fix the report goal, audience, duration and slide budget, then lay out a claim-per-page narrative order with an evidence anchor and a confidence label per page, plus a Q&A backup plan. Use for "学术汇报内容组织" / report content organization tasks where the work is choosing what goes on each page, in what order, and how strongly to state it - not writing the science. Do not use for paper close-reading, prose polishing or drawing figures.
+---
+
+# Evidence-based report organization
+
+Given already-produced research material, decide *what goes on each page, in
+what order, and how strongly to claim it*, for a **specific** goal, audience and
+time box. This package is about organization and traceability, not authorship.
+
+## When to use
+- The task says 学术汇报内容组织 / organize a talk / audience-and-time slide plan.
+- You have source material (paper, results, prior slides) and a report purpose
+  (group meeting, defense, review) with an audience and a time/slide budget.
+- Output must be a page-ordered outline + evidence map + Q&A prep, buildable
+  into an editable deck with real speaker notes.
+
+Do not use for: literature review writing, generating new results, figure design.
+
+## Runtime
+Set `SKILL_DIR` to the directory containing this SKILL.md, normally
+/skills/weekly-skill. Use python3; build and stage under /app/work and
+write the requested files into /app/output. Read both task.md and case.json.
+Copy all requested field names into /app/output/result.json, placing verified
+case values in the fields and reporting missing evidence as partial.
+
+## Read the actual environment first
+```
+python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx
+```
+Read `/input/case.json` and `task.md` for the **fixed** audience, duration and
+slide count. Use those verbatim; do not loosen them.
+
+## Workflow
+1. **Goal -> checkable target.** Turn "what should this talk achieve" into a
+   testable statement (e.g. "reviewers accept the method is novel") and derive
+   page count / time / claim strength from it.
+2. **Audience model.** Note prior knowledge, concerns and likely challenges;
+   this sets how much background and evidence depth each page carries.
+3. **Narrative order.** On the problem->method->results->conclusion spine,
+   choose a path with a hook and a deliberate build-up - not the paper's table
+   of contents.
+4. **Per-page emphasis.** One claim per page + supporting evidence + a confidence
+   label (primary / control / background / limitation). Compress paragraphs to
+   one speakable sentence.
+5. **Q&A prep.** Pre-empt questions on mechanism, data, controls and limitations;
+   attach a backup slide / reference per anticipated question.
+6. **Validate + build.**
+   ```
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-plan       fixtures/org_plan.json
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-evidence   fixtures/evidence_map.json
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template <tpl> --spec <spec> --out deck.pptx
+   ```
+   `check-plan` enforces that the audience/duration/slide budget exist and that
+   the page list does not exceed the declared budget.
+
+## Output contract
+Keep the case's own `output_contract` keys. Minimum honest payload in
+`/app/output`:
+- `org_plan.json` (goal, audience, duration, slide budget, page order, Q&A)
+- `evidence_map.json` (page -> claim -> source -> strength)
+- editable `deck.pptx` + PDF/PNG preview with native notes
+- `result.json` with `case_id`, status, sources, uncertainty, change records.
+
+## Inputs / outputs
+- In: source material, fixed audience/time/count, template, `/input/case.json`.
+- Out: org plan, evidence map, deck + preview, `result.json`.
+
+## Limitations (honest)
+- Confidence labels are the author's judgement and must cite where they come from.
+- Overflow is an estimate; confirm on a real render.
+- No fabricated citations, data or answers; missing material is reported as such.
