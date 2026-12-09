@@ -2,10 +2,10 @@
   "case_id": "SYNTHETIC-ORG",
   "note": "SAFE synthetic fixture; page order follows org_plan.json.",
   "pages": [
-    {"page": 1, "claim": "Blue light raised lettuce germination.", "source": "Sec.5 Conclusion", "strength": "primary"},
+    {"page": 1, "claim": "Blue light raised lettuce germination in a controlled assay.", "source": "Sec.5 Conclusion", "strength": "primary"},
     {"page": 2, "claim": "The experiment includes a red-light comparator.", "source": "Sec.2 Methods", "strength": "design"},
-    {"page": 3, "claim": "Blue pulse raised germination 70.0%->90.0% (p=0.011).", "source": "Table 1", "strength": "primary"},
-    {"page": 4, "claim": "The observed red and dark results were close (73.3% vs 70.0%, p=0.840).", "source": "Table 1", "strength": "control"},
+    {"page": 3, "claim": "Blue pulse raised germination 70.0% to 90.0% (p=0.011).", "source": "Table 1", "strength": "primary"},
+    {"page": 4, "claim": "The observed red and dark results were close (73.3% vs 70.0%).", "source": "Table 1", "strength": "control"},
     {"page": 5, "claim": "Mechanism and vigour remain untested.", "source": "Sec.4 Limitations", "strength": "limitation"}
   ]
 }

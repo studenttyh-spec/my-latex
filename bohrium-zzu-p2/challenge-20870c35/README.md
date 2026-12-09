@@ -1,7 +1,7 @@
 # evidence-based-report-organization skill package
 
 - **Package id:** `challenge-20870c35`
-- **Version:** 0.1.0 (2026-12)
+- **Version:** 0.2.0 (2026-12)
 - **Topic:** 学术汇报内容组织 - organize pages around audience, time and evidence.
 - **License:** text-only, no binaries shipped. Assets generated at runtime.
 
@@ -10,7 +10,8 @@ A narrow Skill that turns source material into a *purpose-built* talk: a fixed
 goal/audience/time/slide budget, a claim-per-page narrative order with evidence
 anchors and confidence labels, and a Q&A backup plan - then builds an editable
 deck with native notes. Ships the shared python-pptx helper
-`scripts/ppt_kit.py` (with `check-plan` + `check-evidence`).
+`scripts/ppt_kit.py` (with `check-plan`, `check-evidence`, and the cross-file
+`check-organization`).
 
 ## Dependencies / discovery
 - Python 3.9+; Windows uses `py -3` (`python` may be legacy 2.x).
@@ -20,10 +21,49 @@ deck with native notes. Ships the shared python-pptx helper
 
 ## Application
 1. Read the fixed audience/duration/slide-count from `case.json` / `task.md`.
-2. Write `org_plan.json` and `evidence_map.json`; validate both with the helper.
+2. Write `org_plan.json` and `evidence_map.json`, then reconcile them together:
+   ```
+   py -3 scripts\ppt_kit.py check-organization org_plan.json evidence_map.json
+   ```
+   (use `python3 .../ppt_kit.py check-organization ...` outside Windows).
+   The individual `check-plan` / `check-evidence` commands still exist.
 3. Write `spec.json` in the page order chosen, with notes and evidence per page.
-4. Build, render, and visually inspect.
+4. Build, render, and visually inspect. Optionally re-run the reconciler with
+   `--deck deck.pptx` to measure slide count and native notes.
 5. Record changes and uncertainty in `result.json` (keep original contract keys).
+
+## Cross-file organization check
+`check-organization` is the v2 addition. It reads the same `org_plan.json`
+(`pages[].page`, `.claim`, optional `.seconds`) and `evidence_map.json`
+(`pages[].page`, `.claim`, `.source`) formats as before and pairs rows by
+**slide number + normalized claim**. Copy the same claim into both files.
+Unicode composition and whitespace are normalized. Numbers, units, signs,
+and wording are compared as written. It reports, with `file`, `page`, and both
+claims where relevant:
+- `duplicate_page`, `invalid_page` (non-positive / non-integer),
+- `missing_in_evidence`, `extra_in_evidence` (extra evidence is unsupported),
+- `missing_claim`, `missing_source`,
+- `claim_mismatch`,
+- `page_order` (rows must be 1..N in presentation order),
+- explicit-timing problems (`invalid_seconds`, `seconds_overflow`).
+
+Timing is opt-in: if any page has `seconds`, each value must be a positive
+finite number and the sum must be `<= duration_min * 60`. If no page has
+`seconds`, behaviour is identical to the legacy `check-plan` (no timing
+problems are invented).
+
+`--deck deck.pptx` is an optional measured path: it opens the built deck,
+compares its slide count with the number of unique plan pages, and checks
+that every slide has real native speaker notes. Visual order and layout still
+require a real render.
+
+### What still needs human review
+- Whether a matched claim is **factually supported** by the cited source (the
+  checker does not parse source text).
+- Confidence / strength labels and every quoted number.
+- Whether narrative order and page count fit the fixed audience and time.
+- Whether native notes are accurate, not just present or duplicated slide text.
+- Fonts, colour, template compliance and overflow in the rendered PDF/PNG.
 
 ## Example
 `examples/example_invocation.md` validates the fixture plan and builds a deck
@@ -32,10 +72,14 @@ from `fixtures/`. Fixture material is synthetic and safe.
 ## Diagnostics
 - `py -3 scripts/ppt_kit.py check-plan fixtures/org_plan.json`
 - `py -3 scripts/ppt_kit.py check-evidence fixtures/evidence_map.json`
+- `py -3 scripts/ppt_kit.py check-organization fixtures/org_plan.json fixtures/evidence_map.json`
+- `py -3 scripts/ppt_kit.py check-organization org_plan.json evidence_map.json --deck deck.pptx`
 - `py -3 scripts/ppt_kit.py inspect <deck.pptx>`
 - Smoke: `py -3 ../smoke/smoke_test.py --mode organization`
 
 ## Limitations
-- Plan/evidence checks are structural (presence + budget), not scientific review.
+- Plan/evidence checks are structural (presence, pairing + budget), not
+  scientific review; matched claims still need a human source check.
+- Deck order is checked structurally at plan level; visual order needs a render.
 - Overflow is an estimate; a real render is required for layout truth.
 - No invented citations, data or formal answers.

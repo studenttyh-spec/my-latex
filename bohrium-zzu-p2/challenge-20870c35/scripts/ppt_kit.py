@@ -16,6 +16,8 @@ What it does:
   * diff two decks slide by slide (text + notes),
   * check a per-page evidence map for missing claim / source anchors,
   * check a report-organization plan (audience, duration, slide budget),
+  * reconcile a plan and an evidence map by slide number + normalized claim
+    (duplicates, bad/missing/extra pages, claim mismatches, timing),
   * a clearly-labelled overflow *estimate* (heuristic, not a renderer).
 
 Honest limits (see README):
@@ -31,7 +33,9 @@ Deps: python-pptx (>=0.6.21). Install on Windows: python3 -m pip install python-
 """
 
 import argparse
+import unicodedata
 import io
+import math
 import os
 import json
 import re
@@ -312,7 +316,7 @@ def diff_decks(path_a, path_b):
 def check_evidence_map(evidence):
     """evidence = {"pages":[{"page":n,"claim":str,"source":str,...}]}"""
     problems = []
-    pages = evidence.get("pages", []) if isinstance(evidence, dict) else []
+    pages = (evidence.get("pages") or []) if isinstance(evidence, dict) else []
     for p in pages:
         if not (p.get("claim") or "").strip():
             problems.append({"page": p.get("page"), "issue": "missing_claim"})
@@ -321,20 +325,350 @@ def check_evidence_map(evidence):
     return {"pages": len(pages), "problems": problems, "ok": not problems}
 
 
+def _bad_seconds(page, raw):
+    return {
+        "issue": "invalid_seconds",
+        "page": page,
+        "seconds": raw,
+        "hint": "explicit page seconds must be a finite number greater than zero",
+    }
+
+
+def _timing_problems(plan):
+    """Validate optional explicit per-page seconds.
+
+    If a plan carries no page `seconds`, this returns no problems, so the
+    original check-plan behaviour is unchanged for legacy plans.
+    """
+    problems = []
+    timed = []
+    pages = plan.get("pages") if isinstance(plan, dict) else None
+    for p in pages if isinstance(pages, list) else []:
+        if not isinstance(p, dict) or p.get("seconds") is None:
+            continue
+        raw = p.get("seconds")
+        if isinstance(raw, bool):
+            problems.append(_bad_seconds(p.get("page"), raw))
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            problems.append(_bad_seconds(p.get("page"), raw))
+            continue
+        if not math.isfinite(value) or value <= 0:
+            problems.append(_bad_seconds(p.get("page"), raw))
+            continue
+        timed.append((p.get("page"), value))
+
+    total = round(sum(value for _, value in timed), 3)
+    duration_min = plan.get("duration_min") if isinstance(plan, dict) else None
+    if timed and duration_min not in (None, ""):
+        try:
+            budget_s = float(duration_min) * 60.0
+        except (TypeError, ValueError):
+            budget_s = None
+        if budget_s is not None and total > budget_s + 1e-9:
+            problems.append({
+                "issue": "seconds_overflow",
+                "total_seconds": total,
+                "duration_s": round(budget_s, 3),
+                "over_seconds": round(total - budget_s, 3),
+                "hint": "reduce explicit per-page seconds or increase duration_min",
+            })
+    return problems, total, len(timed)
+
+
 def check_plan(plan):
     """Validate an audience/time/budget organization plan."""
     problems = []
     for key in ("audience", "duration_min", "slide_count"):
         if not plan.get(key):
             problems.append({"issue": "missing_%s" % key})
-    pages = plan.get("pages", [])
+    pages = plan.get("pages") or []
     if plan.get("slide_count") and len(pages) and len(pages) > plan["slide_count"]:
         problems.append({"issue": "page_overflow",
                          "declared": plan["slide_count"], "actual": len(pages)})
     for p in pages:
         if not (p.get("claim") or "").strip():
             problems.append({"page": p.get("page"), "issue": "missing_claim"})
+    # Optional, opt-in timing check. No page `seconds` => no new problems.
+    timing_problems, _total, _n = _timing_problems(plan)
+    problems.extend(timing_problems)
     return {"ok": not problems, "problems": problems}
+
+
+# --------------------------------------------------------------------------- #
+# cross-file organization reconciliation (plan <-> evidence)
+# --------------------------------------------------------------------------- #
+def _page_number(entry):
+    """Return a positive-ish int slide number, or None when invalid."""
+    raw = entry.get("page")
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, float) and not raw.is_integer():
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _collect_pages(pages, label):
+    entries, problems = [], []
+    if not isinstance(pages, list) or not pages:
+        return [], [{"issue": "missing_pages", "file": label, "hint": "provide a nonempty pages list"}]
+    for index, entry in enumerate(pages, 1):
+        if not isinstance(entry, dict):
+            problems.append({
+                "issue": "invalid_entry",
+                "file": label,
+                "index": index,
+                "hint": "each page entry must be a JSON object",
+            })
+            continue
+        number = _page_number(entry)
+        if number is None or number <= 0:
+            problems.append({
+                "issue": "invalid_page",
+                "file": label,
+                "page": entry.get("page"),
+                "claim": entry.get("claim"),
+                "hint": "use a positive integer slide number (1-based) so the "
+                        "plan and evidence map can be paired",
+            })
+            continue
+        entries.append((number, entry))
+    return entries, problems
+
+
+def _duplicate_problems(entries, label):
+    counts = {}
+    for number, _entry in entries:
+        counts[number] = counts.get(number, 0) + 1
+    return [
+        {
+            "issue": "duplicate_page",
+            "file": label,
+            "page": number,
+            "count": count,
+            "hint": "keep exactly one entry per slide number before building",
+        }
+        for number, count in sorted(counts.items())
+        if count > 1
+    ]
+
+
+def _order_problems(entries, label):
+    seq = [number for number, _entry in entries]
+    expected = list(range(1, len(seq) + 1))
+    if seq and seq != expected:
+        return [{
+            "issue": "page_order",
+            "file": label,
+            "pages": seq,
+            "expected": expected,
+            "hint": "list slides 1..N in presentation order; build uses file order",
+        }]
+    return []
+
+
+def _plain_text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _claims_match(a, b):
+    # Preserve language, case, units, numbers, signs, and comparison operators.
+    # Normalize only whitespace and canonically equivalent Unicode.
+    def normalize(value):
+        return " ".join(unicodedata.normalize("NFC", _plain_text(value)).split())
+
+    left = normalize(a)
+    return bool(left) and left == normalize(b)
+
+
+def _check_deck(deck_path, expected_pages):
+    """Optional measured check: slide count + real native notes presence."""
+    try:
+        prs = Presentation(deck_path)
+    except Exception as exc:  # noqa: BLE001 - report, do not crash the CLI
+        return {
+            "path": deck_path,
+            "expected_pages": expected_pages,
+            "ok": False,
+            "problems": [{
+                "issue": "deck_open_failed",
+                "detail": str(exc),
+                "hint": "check the .pptx path and that python-pptx can open it",
+            }],
+        }
+    actual = len(prs.slides)
+    missing_notes = []
+    for index, slide in enumerate(prs.slides, 1):
+        notes = ""
+        if slide.has_notes_slide:
+            frame = slide.notes_slide.notes_text_frame
+            notes = frame.text.strip() if frame is not None else ""
+        if not notes:
+            missing_notes.append(index)
+    problems = []
+    if expected_pages and actual != expected_pages:
+        problems.append({
+            "issue": "deck_page_count_mismatch",
+            "expected": expected_pages,
+            "actual": actual,
+            "hint": "rebuild from the reconciled plan; do not add/remove slides "
+                    "after checking",
+        })
+    if missing_notes:
+        problems.append({
+            "issue": "missing_native_notes",
+            "slides": missing_notes,
+            "hint": "write real speaker notes per slide (set_notes)",
+        })
+    return {
+        "path": deck_path,
+        "expected_pages": expected_pages,
+        "slide_count": actual,
+        "missing_notes": missing_notes,
+        "ok": not problems,
+        "problems": problems,
+    }
+
+
+HUMAN_REVIEW = [
+    "Confirm each matched claim is actually supported by the cited source; the "
+    "checker normalizes text but does not read source content.",
+    "Confirm confidence/strength labels and every quoted number against the source.",
+    "Confirm the narrative order and page count fit the fixed audience/time; page "
+    "order is checked structurally, not rhetorically.",
+    "Confirm native speaker notes are accurate and not just duplicated slide text; "
+    "the checker only verifies that notes exist.",
+]
+
+
+def check_organization(plan, evidence, deck_path=None):
+    """Reconcile an org plan and an evidence map by slide number + claim.
+
+    The two legacy checks each pass a self-consistent-looking file in
+    isolation. This check catches cross-file drift: duplicate/invalid pages,
+    missing/extra pages, missing anchors, and claims that do not line up.
+    """
+    problems = []
+    if not isinstance(plan, dict):
+        problems.append({"issue": "invalid_input", "file": "plan",
+                         "hint": "expected a JSON object with a pages list"})
+        plan = {}
+    if not isinstance(evidence, dict):
+        problems.append({"issue": "invalid_input", "file": "evidence",
+                         "hint": "expected a JSON object with a pages list"})
+        evidence = {}
+
+    plan_entries, plan_problems = _collect_pages(plan.get("pages") or [], "plan")
+    ev_entries, ev_problems = _collect_pages(
+        evidence.get("pages") or [], "evidence")
+    problems.extend(plan_problems)
+    problems.extend(ev_problems)
+    problems.extend(_duplicate_problems(plan_entries, "plan"))
+    problems.extend(_duplicate_problems(ev_entries, "evidence"))
+    problems.extend(_order_problems(plan_entries, "plan"))
+    problems.extend(_order_problems(ev_entries, "evidence"))
+
+    plan_by, ev_by = {}, {}
+    for number, entry in plan_entries:
+        plan_by.setdefault(number, entry)
+    for number, entry in ev_entries:
+        ev_by.setdefault(number, entry)
+
+    for number, entry in sorted(plan_by.items()):
+        if not _plain_text(entry.get("claim")):
+            problems.append({"issue": "missing_claim", "file": "plan",
+                             "page": number,
+                             "hint": "give every planned page one speakable claim"})
+    for number, entry in sorted(ev_by.items()):
+        if not _plain_text(entry.get("claim")):
+            problems.append({"issue": "missing_claim", "file": "evidence",
+                             "page": number,
+                             "hint": "give every evidence row the claim it supports"})
+        if not _plain_text(entry.get("source")):
+            problems.append({"issue": "missing_source", "file": "evidence",
+                             "page": number,
+                             "hint": "add a figure/table/section anchor; "
+                                     "unsupported evidence cannot be traced"})
+
+    matched_claims = 0
+    for number in sorted(set(plan_by) & set(ev_by)):
+        plan_claim = plan_by[number].get("claim")
+        ev_claim = ev_by[number].get("claim")
+        if not _plain_text(plan_claim) or not _plain_text(ev_claim):
+            continue
+        if _claims_match(plan_claim, ev_claim):
+            matched_claims += 1
+        else:
+            problems.append({
+                "issue": "claim_mismatch",
+                "page": number,
+                "plan_claim": plan_claim,
+                "evidence_claim": ev_claim,
+                "hint": "align the page claim and its evidence claim, or move the "
+                        "evidence to the slide it actually supports",
+            })
+
+    for number in sorted(set(plan_by) - set(ev_by)):
+        problems.append({
+            "issue": "missing_in_evidence",
+            "page": number,
+            "plan_claim": plan_by[number].get("claim"),
+            "hint": "add an evidence row with this slide number and a matching "
+                    "claim, or drop the page from the plan",
+        })
+    for number in sorted(set(ev_by) - set(plan_by)):
+        problems.append({
+            "issue": "extra_in_evidence",
+            "page": number,
+            "evidence_claim": ev_by[number].get("claim"),
+            "hint": "unsupported evidence: no plan page uses this slide number; "
+                    "remove it or add the page to the plan",
+        })
+
+    timing_problems, total_seconds, timed_pages = _timing_problems(plan)
+    problems.extend(timing_problems)
+
+    duration_s = None
+    if plan.get("duration_min") not in (None, ""):
+        try:
+            duration_s = round(float(plan["duration_min"]) * 60.0, 3)
+        except (TypeError, ValueError):
+            duration_s = None
+
+    deck = None
+    if deck_path:
+        expected_pages = len(plan_by)
+        if not expected_pages:
+            try:
+                expected_pages = int(plan.get("slide_count") or 0)
+            except (TypeError, ValueError):
+                expected_pages = 0
+        deck = _check_deck(deck_path, expected_pages)
+        problems.extend(dict(p, file="deck") for p in deck["problems"])
+
+    return {
+        "ok": not problems,
+        "summary": {
+            "plan_pages": len(plan_entries),
+            "evidence_pages": len(ev_entries),
+            "unique_plan_pages": len(plan_by),
+            "unique_evidence_pages": len(ev_by),
+            "paired_pages": len(set(plan_by) & set(ev_by)),
+            "matched_claims": matched_claims,
+            "declared_slide_count": plan.get("slide_count"),
+            "duration_s": duration_s,
+            "explicit_seconds_pages": timed_pages,
+            "explicit_seconds_total": total_seconds,
+        },
+        "problems": problems,
+        "human_review": list(HUMAN_REVIEW),
+        "deck": deck,
+    }
 
 
 def verify_preservation(source_path, out_path):
@@ -409,6 +743,11 @@ def main(argv=None):
     p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b")
     p = sub.add_parser("check-evidence"); p.add_argument("json")
     p = sub.add_parser("check-plan"); p.add_argument("json")
+    p = sub.add_parser("check-organization")
+    p.add_argument("plan")
+    p.add_argument("evidence")
+    p.add_argument("--deck", default=None,
+                   help="optional built .pptx to measure slide count + native notes")
     p = sub.add_parser("preservation"); p.add_argument("source"); p.add_argument("out")
 
     args = ap.parse_args(argv)
@@ -428,6 +767,11 @@ def main(argv=None):
     elif args.cmd == "check-plan":
         print(json.dumps(check_plan(_load_json(args.json)),
                          ensure_ascii=False, indent=2))
+    elif args.cmd == "check-organization":
+        report = check_organization(_load_json(args.plan), _load_json(args.evidence),
+                                    deck_path=args.deck)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["ok"] else 1
     elif args.cmd == "preservation":
         print(json.dumps(verify_preservation(args.source, args.out),
                          ensure_ascii=False, indent=2))

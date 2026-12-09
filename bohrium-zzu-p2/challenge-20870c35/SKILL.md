@@ -46,19 +46,39 @@ slide count. Use those verbatim; do not loosen them.
    one speakable sentence.
 5. **Q&A prep.** Pre-empt questions on mechanism, data, controls and limitations;
    attach a backup slide / reference per anticipated question.
-6. **Validate + build.**
+6. **Validate + build.** Run the cross-file reconciliation on *your own*
+   generated `org_plan.json` + `evidence_map.json` (the fixtures are only for a
+   smoke demo):
    ```
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-plan       fixtures/org_plan.json
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-evidence   fixtures/evidence_map.json
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
+       org_plan.json evidence_map.json
+   # optional, after building: measure the actual deck too
+   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
+       org_plan.json evidence_map.json --deck deck.pptx
    python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template <tpl> --spec <spec> --out deck.pptx
    ```
-   `check-plan` enforces that the audience/duration/slide budget exist and that
-   the page list does not exceed the declared budget.
+   `check-organization` pairs rows by slide number and a normalized claim
+   string (only Unicode composition and whitespace are normalized). It
+   flags duplicate/invalid pages, pages missing from either file, extra or
+   unsupported evidence, missing claim/source anchors, claim mismatches,
+   non-1..N page order, and explicit per-page `seconds` that are non-positive
+   or sum past `duration_min * 60`. A plan with no page `seconds` keeps the
+   legacy `check-plan` behaviour. `--deck` checks the measured slide count
+   against the unique plan pages and that every slide has real native notes.
+   The original `check-plan` / `check-evidence` commands still work and still
+   validate each file on its own.
+
+   **Requires human review (the checker cannot decide these):** whether a
+   matched claim is actually supported by the cited source, the confidence /
+   strength labels, whether the narrative order fits the fixed audience and
+   time, and whether native notes are accurate rather than duplicated slide
+   text.
 
 ## Output contract
 Keep the case's own `output_contract` keys. Minimum honest payload in
 `/app/output`:
-- `org_plan.json` (goal, audience, duration, slide budget, page order, Q&A)
+- `org_plan.json` (goal, audience, duration, slide budget, page order, Q&A;
+  optional per-page `seconds` when you want timing checked)
 - `evidence_map.json` (page -> claim -> source -> strength)
 - editable `deck.pptx` + PDF/PNG preview with native notes
 - `result.json` with `case_id`, status, sources, uncertainty, change records.
