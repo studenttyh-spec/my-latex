@@ -34,10 +34,17 @@ decorative illustration.
    exactly, with its unit, or omitted. Never synthesise a result number.
 3. **Choose visual channels deliberately**: position for reading order, fill
    colour for category/level, and put the mapping in `encodings` so the legend is
-   checkable. Do not encode two different meanings with the same channel.
+   checkable. Do not encode two different meanings with the same channel. Every
+   declared colour `value` must be a real colour used on a drawn node fill;
+   decoration colours need not be declared.
 4. **Write** `/app/work/spec.json`, one `group` per panel.
 5. **Validate** and fix:
-   `python3 scripts/drawkit.py validate /app/work/spec.json`
+   `python3 scripts/drawkit.py validate /app/work/spec.json`.
+   When `citations` is present, ID-shaped evidence on nodes/edges (e.g. `S1`)
+   must resolve to a declared citation with nonempty `text`; free-text anchors
+   such as `"fixtures/source.md, Study design"` are kept as prose. A declared
+   colour that appears nowhere on a node fill is an error, as is one normalised
+   colour mapped to two different meanings.
 6. **Render/export/result:**
    `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
 7. **Inspect the real PNG/PDF** at print scale: reading order is unambiguous, the

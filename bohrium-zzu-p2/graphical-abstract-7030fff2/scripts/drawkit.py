@@ -211,12 +211,151 @@ def _issue(code, sev, msg, ref=None):
     return {"code": code, "severity": sev, "message": msg, "ref": ref}
 
 
-def validate(spec):
+# ---- v2 source/encoding evidence checks ----------------------------------- #
+# An evidence value counts as a citation reference only when the *whole* value
+# (or a compact ;/,/space separated list) is ID-shaped, e.g. "S1" or "S1; S2",
+# AND its letter stem matches a declared citation (S1/S2 -> "S9" is flagged,
+# while prose and unrelated tokens such as "pH7" are left alone). Free-text
+# anchors like "fixtures/source.md, Study design" stay prose, which keeps the
+# legacy correct graphs working unchanged.
+_ID_REF = re.compile(r"[A-Za-z]+\d+")
+_ID_STEM = re.compile(r"[A-Za-z]+")
+
+
+def _stem(token):
+    m = _ID_STEM.match(str(token))
+    return m.group(0).lower() if m else ""
+
+
+def _evidence_refs(value, stems):
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        toks = [str(v).strip() for v in value if str(v).strip()]
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        toks = [p.strip() for p in re.split(r"[;,]", raw) if p.strip()]
+        if len(toks) <= 1:
+            toks = [p for p in raw.split() if p]
+    else:
+        return []
+    if toks and all(_ID_REF.fullmatch(t) for t in toks):
+        return [t for t in toks if _stem(t) in stems]
+    return []
+
+
+_NAMED_COLORS = {
+    "white": "#ffffff", "black": "#000000", "red": "#ff0000",
+    "green": "#008000", "lime": "#00ff00", "blue": "#0000ff",
+    "gray": "#808080", "grey": "#808080", "yellow": "#ffff00",
+    "orange": "#ffa500", "purple": "#800080", "pink": "#ffc0cb",
+    "brown": "#a52a2a", "cyan": "#00ffff", "aqua": "#00ffff",
+    "magenta": "#ff00ff", "fuchsia": "#ff00ff", "navy": "#000080",
+    "teal": "#008080", "olive": "#808000", "maroon": "#800000",
+    "silver": "#c0c0c0", "lightblue": "#add8e6", "lightgray": "#d3d3d3",
+    "lightgrey": "#d3d3d3",
+}
+
+
+def _norm_color(value):
+    """Return lowercase #rrggbb for a valid CSS colour, otherwise None.
+
+    Non-colour encoding values (category words, sizes, gradient names) return
+    None and are left alone, so unrelated encodings are never disturbed.
+    """
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    if not v:
+        return None
+    if v in _NAMED_COLORS:
+        return _NAMED_COLORS[v]
+    m = re.fullmatch(r"#([0-9a-f]{3})", v)
+    if m:
+        return "#" + "".join(ch * 2 for ch in m.group(1))
+    m = re.fullmatch(r"#([0-9a-f]{6})(?:[0-9a-f]{2})?", v)
+    if m:
+        return "#" + m.group(1)
+    m = re.fullmatch(
+        r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*"
+        r"(?:,\s*[\d.]+\s*)?\)", v)
+    if m:
+        rgb = [max(0, min(255, int(x))) for x in m.groups()[:3]]
+        return "#%02x%02x%02x" % tuple(rgb)
+    return None
+
+
+def _node_fill(n):
+    """The fill actually drawn for a node (explicit, else type default)."""
+    return n.get("fill") or FILL.get(n.get("type", "entity"), "#eef2f7")
+
+
+def _check_evidence(issues, ev, ref, kind, citation_mode, cite_text, stems,
+                    req, warn_code):
+    """Require ID-shaped citations to resolve to a real nonempty source."""
+    tag = "%s '%s'" % (kind, ref)
+    code = "E_%s_CITATION" % kind.upper()
+    if citation_mode:
+        if not ev:
+            issues.append(_issue(code, "error",
+                                 "%s has no evidence citation resolving to a "
+                                 "real source" % tag, ref))
+            return
+        for token in _evidence_refs(ev, stems):
+            if token not in cite_text:
+                issues.append(_issue(code, "error",
+                                     "%s cites unknown citation id '%s'"
+                                     % (tag, token), ref))
+            elif not cite_text[token]:
+                issues.append(_issue(code, "error",
+                                     "%s cites citation '%s' with no source text"
+                                     % (tag, token), ref))
+    elif req and not ev:
+        issues.append(_issue(warn_code, "warning",
+                             "%s missing evidence/source" % tag, ref))
+
+
+def _drawn_node_colors(svg):
+    root = ET.fromstring(svg)
+    layer = root.find(".//*[@id='layer-nodes']")
+    if layer is None:
+        return set()
+    marks = {"rect", "ellipse", "polygon"}
+    return {_norm_color(shape.get("fill")) for shape in layer.iter()
+            if shape.tag.rsplit("}", 1)[-1] in marks}
+
+
+def validate(spec, svg=None):
     issues = []
-    nodes, edges = spec.get("nodes") or [], spec.get("edges") or []
-    groups, citations = spec.get("groups") or [], spec.get("citations") or []
-    cids = set(c.get("id") for c in citations if isinstance(c, dict))
+    nodes, edges = spec.get("nodes"), spec.get("edges")
+    nodes = nodes if isinstance(nodes, list) else []
+    edges = edges if isinstance(edges, list) else []
+    groups = spec.get("groups") or []
+    citations = spec.get("citations") or []
     req = bool(spec.get("require_evidence", False))
+    cite_text = {}
+    for c in citations:
+        if isinstance(c, dict) and c.get("id"):
+            txt = c.get("text")
+            cite_text[str(c["id"])] = "" if txt is None else str(txt).strip()
+        elif isinstance(c, str):
+            m = re.match(r"\s*([A-Za-z]+\d+)\b\s*[:\-]?\s*(.*)", c)
+            if m:
+                cite_text[m.group(1)] = m.group(2).strip()
+    citation_mode = bool(cite_text)
+    citation_stems = set(_stem(cid) for cid in cite_text)
+    citation_stems.discard("")
+    if svg is None:
+        placed_colors = {_norm_color(_node_fill(node)) for node in nodes
+                         if isinstance(node, dict)}
+    else:
+        try:
+            placed_colors = _drawn_node_colors(svg)
+        except ET.ParseError as exc:
+            placed_colors = set()
+            issues.append(_issue("E_SVG_PARSE", "error", str(exc)))
     if not nodes:
         issues.append(_issue("E_NO_NODES", "error", "spec has no nodes"))
     ids = {}
@@ -233,9 +372,8 @@ def validate(spec):
         if n.get("type", "entity") not in FILL:
             issues.append(_issue("W_NODE_TYPE", "warning",
                                  "unknown node type '%s'" % n.get("type"), nid))
-        if req and not n.get("evidence"):
-            issues.append(_issue("W_NODE_EVIDENCE", "warning",
-                                 "node missing evidence/source", nid))
+        _check_evidence(issues, n.get("evidence"), nid, "node", citation_mode,
+                        cite_text, citation_stems, req, "W_NODE_EVIDENCE")
     eids, seen = set(), set()
     for e in edges:
         eid = e.get("id") or "%s->%s" % (e.get("from"), e.get("to"))
@@ -259,14 +397,8 @@ def validate(spec):
             issues.append(_issue("W_DUP_TRIPLE", "warning",
                                  "duplicate from/to/rel edge", eid))
         seen.add(key)
-        if req and not e.get("evidence"):
-            issues.append(_issue("W_EDGE_EVIDENCE", "warning",
-                                 "edge missing evidence/source", eid))
-        ev = e.get("evidence")
-        if isinstance(ev, str) and cids and re.fullmatch(r"[A-Za-z]+\d+", ev) \
-                and ev not in cids:
-            issues.append(_issue("W_EDGE_CITATION", "warning",
-                                 "edge cites unknown citation id '%s'" % ev, eid))
+        _check_evidence(issues, e.get("evidence"), eid, "edge", citation_mode,
+                        cite_text, citation_stems, req, "W_EDGE_EVIDENCE")
     for g in groups:
         for nid in g.get("nodes") or []:
             if nid not in ids:
@@ -279,6 +411,31 @@ def validate(spec):
             issues.append(_issue("W_LEGEND_MISSING", "warning",
                                  "relation '%s' used but absent from legend" % rel,
                                  rel))
+    # Explicit colour encodings must describe marks that are actually drawn.
+    # Only declared colours are checked (decoration need not be declared), and
+    # only placed node fills count (not edge styling, groups or background).
+    meaning = {}
+    for enc in spec.get("encodings") or []:
+        if not isinstance(enc, dict):
+            continue
+        norm = _norm_color(enc.get("value"))
+        if not norm:
+            continue
+        label = str(enc.get("label", "")).strip()
+        if label:
+            meaning.setdefault(norm, set()).add(label)
+        if norm not in placed_colors:
+            issues.append(_issue("E_ENCODING_UNUSED", "error",
+                                 "declared colour '%s'%s does not appear in any "
+                                 "placed node fill" % (
+                                     enc.get("value"),
+                                     " (%s)" % label if label else ""),
+                                 enc.get("value")))
+    for norm, labels in sorted(meaning.items()):
+        if len(labels) > 1:
+            issues.append(_issue("E_ENCODING_CONFLICT", "error",
+                                 "colour %s is declared with conflicting meanings: "
+                                 "%s" % (norm, "; ".join(sorted(labels))), norm))
     if nodes:
         layout(spec)
         boxes = [(n["id"], n["_x"], n["_y"], n["_x"] + n["_w"], n["_y"] + n["_h"])
@@ -895,8 +1052,8 @@ def cmd_validate(a):
 
 def cmd_render(a):
     spec = _load(a.spec)
-    rep = validate(spec)
     svg, info = render_svg(spec)
+    rep = validate(spec, svg=svg)
     _write(a.svg, svg)
     artifacts = {"editable_source": a.svg, "export_svg": a.svg}
     exports = {}

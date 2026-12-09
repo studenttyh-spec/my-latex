@@ -56,6 +56,32 @@ illustrative demo data. It must not be cited as a real result.
 records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
 `artifacts`, `partial_notes`. No contract key or value is fabricated.
 
+## Source and encoding QA (v2)
+
+`drawkit.py validate` now checks the evidence chain, not just its presence:
+
+1. **Citation resolution** - if `citations` is declared, any ID-shaped
+   node/edge `evidence` (e.g. `S1`, `S1; S2`, or a list) must name a declared
+   citation with nonempty `text`. Unknown, misspelled or empty-source ids are
+   `E_NODE_CITATION` / `E_EDGE_CITATION`. Free-text anchors are never forced to
+   resolve, so legacy correct graphs and prose stay valid.
+2. **Colour encoding** - a declared, valid colour in `encodings` must actually
+   appear on a drawn node fill (`E_ENCODING_UNUSED`), and one normalised colour
+   declared with two different labels is `E_ENCODING_CONFLICT`. Generic edge
+   styling, groups, backgrounds and the legend are excluded, and decoration
+   colours need not be declared.
+
+The render commands verify the fill directly in the exported SVG. When these checks fail the run is `partial`: the real editable SVG and any renderer
+previews that succeeded are still written next to `result.json`, whose
+`partial_notes` lists each actionable error. The layout/render path is
+unchanged, so a normal synthetic spec still renders byte-identically.
+
+## QA
+
+```bash
+py -3 scripts/drawkit.py selftest        # original tool self-test (no regression)
+```
+
 ## Limitations
 
 - Panel layout is a deterministic layered flow with optional manual `pos`/`rect`;
@@ -73,6 +99,9 @@ records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
 |---|---|
 | value not in source | remove it; record under `uncertainty` |
 | legend colour mismatch | `encodings` must match node `fill` |
+| declared colour unused | every colour `value` in `encodings` must appear on a drawn node fill (`E_ENCODING_UNUSED`) |
+| colour means two things | one normalised colour with two labels is `E_ENCODING_CONFLICT` |
+| unknown/missing citation id | ID-shaped node/edge `evidence` must resolve to a declared citation with nonempty `text` (`E_NODE_CITATION` / `E_EDGE_CITATION`); free-text anchors stay prose |
 | wrong reading order | the `sequence` edge chain Q -> M -> R -> C |
 | `status: partial`, no preview | install a renderer; see `exports.notes` |
 | label clipped | raise `wrap`/`min_w` or set `pos` |

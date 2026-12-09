@@ -30,6 +30,18 @@ def _read(path):
         return f.read()
 
 
+def _issue_notes(rep):
+    """Turn validation errors into actionable result.json partial_notes."""
+    out = []
+    for it in (rep or {}).get("issues", []) or []:
+        if it.get("severity") != "error":
+            continue
+        ref = it.get("ref")
+        out.append("validation %s: %s%s" % (it.get("code"), it.get("message"),
+                                            " [%s]" % ref if ref else ""))
+    return out
+
+
 def discover_spec(input_dir, explicit):
     if explicit:
         return _load(explicit), "explicit --spec"
@@ -122,14 +134,15 @@ def main(argv=None):
     else:
         spec, origin = discover_spec(args.input, args.spec)
         if spec:
-            rep = drawkit.validate(spec)
             svg, info = drawkit.render_svg(spec)
+            rep = drawkit.validate(spec, svg=svg)
             drawkit._write(out_svg, svg)
             wrote_source = True
             info["spec_origin"] = origin
             if not rep["ok"]:
                 status = "partial"
                 notes.append("validation reported %d error(s)" % rep["errors"])
+                notes.extend(_issue_notes(rep))
             if not args.no_preview:
                 exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
                 if not exports.get("png") or not exports.get("pdf"):
