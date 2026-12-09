@@ -114,3 +114,10 @@ figure and a style-only revision using the quick start. In local regression,
 the renderer also rejected an incorrect expected value, an out-of-range row,
 a source hash mismatch, missing provenance and a patch that changed a source
 binding. These are local checks on synthetic inputs.
+
+For numeric bar charts, use the source-bound `xerr` and `yerr` channels to draw
+horizontal and vertical uncertainty with caps. Verify the actual preview as
+well as the binding manifest. When editing an existing SVG, a chart mark ID
+may wrap one painted element. The editor updates that painted element and
+preserves its geometry. If a group contains several marks, select the exact
+painted element by ID. Render the edited SVG to confirm the intended change.

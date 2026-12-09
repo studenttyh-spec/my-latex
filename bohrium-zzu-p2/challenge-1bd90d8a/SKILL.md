@@ -153,3 +153,10 @@ details so a reviewer can see exactly which cell/row was rejected.
 
 Python 3.9+, `matplotlib` (tested API ≥ 3.5). Standard library otherwise. See
 `README.md` for version, install and smoke commands.
+
+For numeric bar charts, use the source-bound `xerr` and `yerr` channels to draw
+horizontal and vertical uncertainty with caps. Verify the actual preview as
+well as the binding manifest. When editing an existing SVG, a chart mark ID
+may wrap one painted element. The editor updates that painted element and
+preserves its geometry. If a group contains several marks, select the exact
+painted element by ID. Render the edited SVG to confirm the intended change.

@@ -13,6 +13,35 @@ STYLE = {
 }
 
 
+PAINTED_TAGS = {
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "text", "image", "use",
+}
+
+
+def style_target(element, identifier):
+    if element.tag != "{http://www.w3.org/2000/svg}g":
+        return element
+    painted = [
+        node for node in element.iter()
+        if isinstance(node.tag, str) and node.tag.rsplit("}", 1)[-1] in PAINTED_TAGS
+    ]
+    if len(painted) != 1:
+        raise ValueError(f"Group {identifier} has {len(painted)} painted elements. "
+                         "Select the exact painted element by ID.")
+    return painted[0]
+
+
+def apply_style(element, attrs):
+    # Existing inline CSS outranks SVG presentation attributes. Append explicit
+    # declarations so the patch wins without rewriting unrelated declarations.
+    existing = (element.get("style") or "").rstrip().rstrip(";")
+    additions = "; ".join(f"{key}: {value} !important" for key, value in attrs.items())
+    element.set("style", "; ".join(part for part in (existing, additions) if part))
+    for key, value in attrs.items():
+        element.set(key, str(value))
+
+
 def revise(source, patches, output):
     if source.resolve() == output.resolve():
         raise ValueError("Write edits to a new file.")
@@ -44,11 +73,11 @@ def revise(source, patches, output):
         if not isinstance(attrs, dict) or not attrs or not attrs.keys() <= STYLE:
             raise ValueError("Patch includes a non-style attribute for " + target)
         if any(not isinstance(v, (str, int, float)) or not str(v).strip() or
-               any(token in str(v).lower() for token in ("url(", "javascript:", "<", ">"))
+               any(token in str(v).lower() for token in
+                   ("url(", "javascript:", "<", ">", ";", "{", "}", "!", "\\"))
                for v in attrs.values()):
             raise ValueError("Invalid presentation attribute")
-        for key, val in attrs.items():
-            by_id[target][0].set(key, str(val))
+        apply_style(style_target(by_id[target][0], target), attrs)
     output.parent.mkdir(parents=True, exist_ok=True)
     ET.ElementTree(root).write(output, encoding="utf-8", xml_declaration=True)
     return {"edited_ids": sorted(patches), "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),

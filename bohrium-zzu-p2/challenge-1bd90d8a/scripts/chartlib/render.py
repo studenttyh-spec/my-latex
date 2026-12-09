@@ -259,7 +259,8 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
             bars = ax.bar(
                 positions, ys, width=width * 0.92, color=color,
                 edgecolor="#222222", linewidth=0.5,
-                yerr=yerrs, capsize=3 if yerrs else 0,
+                yerr=yerrs, xerr=xerrs,
+                capsize=3 if yerrs is not None or xerrs is not None else 0,
                 zorder=zorder, label=None,
             )
             for index, bar in enumerate(bars):
