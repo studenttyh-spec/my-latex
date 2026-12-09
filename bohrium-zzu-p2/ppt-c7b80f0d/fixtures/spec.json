@@ -16,7 +16,10 @@
         "page": 1,
         "claim": "Blue light may act as a germination cue; whether it does in lettuce is unclear.",
         "source": "Sec.1 Introduction"
-      }
+      },
+      "page": 1,
+      "seconds": 45,
+      "claim": "Blue light may act as a germination cue; whether it does in lettuce is unclear."
     },
     {
       "layout": "content",
@@ -27,14 +30,17 @@
         "Outcome: radicle >= 2 mm at 7 days"
       ],
       "notes": [
-        "Emphasise the paired control - red light isolates colour specificity.",
+        "Explain why the red group serves as an additional comparator.",
         "If asked, explain that the two pairwise Fisher tests are unadjusted."
       ],
       "evidence": {
         "page": 2,
         "claim": "A controlled assay compared dark, blue-pulse and red-pulse groups.",
         "source": "Sec.2 Methods"
-      }
+      },
+      "page": 2,
+      "seconds": 85,
+      "claim": "A controlled assay compared dark, blue-pulse and red-pulse groups."
     },
     {
       "layout": "content",
@@ -52,7 +58,10 @@
         "page": 3,
         "claim": "At day 7 the blue-pulse group was 20.0 percentage points above the dark group.",
         "source": "Table 1, blue and dark rows"
-      }
+      },
+      "page": 3,
+      "seconds": 105,
+      "claim": "At day 7 the blue-pulse group was 20.0 percentage points above the dark group."
     },
     {
       "layout": "content",
@@ -69,7 +78,10 @@
         "page": 4,
         "claim": "The red group's observed endpoint was 3.3 percentage points above dark; this comparison does not establish equivalence.",
         "source": "Table 1, red and dark rows"
-      }
+      },
+      "page": 4,
+      "seconds": 85,
+      "claim": "The red group's observed endpoint was 3.3 percentage points above dark; this comparison does not establish equivalence."
     },
     {
       "layout": "content",
@@ -80,14 +92,18 @@
         "7-day window may miss late germination"
       ],
       "notes": [
-        "Close honestly: strong endpoint effect, open mechanism.",
+        "Separate the observed endpoint difference from the open mechanism question.",
         "Offer to check seedling dry mass in a follow-up."
       ],
       "evidence": {
         "page": 5,
         "claim": "The mechanism and post-germination vigour were not measured.",
         "source": "Sec.4 Limitations"
-      }
+      },
+      "page": 5,
+      "seconds": 50,
+      "claim": "The mechanism and post-germination vigour were not measured."
     }
-  ]
+  ],
+  "count_mode": "exact"
 }

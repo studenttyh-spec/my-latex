@@ -1,36 +1,170 @@
 {
   "case_id": "SYNTHETIC-PAPER-TO-DECK",
-  "note": "SAFE synthetic fixture. Every page claim is anchored to the synthetic paper.",
   "pages": [
     {
       "page": 1,
-      "claim": "Blue light may act as a germination cue; whether it does in lettuce is unclear.",
-      "source": "Sec.1 Introduction",
-      "strength": "background"
+      "claims": [
+        {
+          "id": "s1-c1",
+          "text": "A controlled 7-day assay (synthetic demo)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "This synthetic example compares 7-day lettuce germination across three groups."
+          }
+        }
+      ]
     },
     {
       "page": 2,
-      "claim": "A controlled assay compared dark, blue-pulse and red-pulse groups (n=60 each).",
-      "source": "Sec.2 Methods",
-      "strength": "design"
+      "claims": [
+        {
+          "id": "s2-c1",
+          "text": "Groups: dark control, blue pulse, red pulse (n=60 each)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "- Groups (n = 60): dark control, 10-min blue pulse (450 nm), 10-min red pulse (660 nm)."
+          }
+        },
+        {
+          "id": "s2-c2",
+          "text": "Outcome: radicle >= 2 mm at 7 days",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "- Outcome: radicle emergence >= 2 mm scored at 7 days."
+          }
+        },
+        {
+          "id": "s2-c3",
+          "text": "If asked, explain that the two pairwise Fisher tests are unadjusted.",
+          "on": "notes",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "- Statistics: two-sided Fisher exact tests on the 7-day count; unadjusted p-values for the two descriptive comparisons."
+          }
+        }
+      ]
     },
     {
       "page": 3,
-      "claim": "At day 7 the blue-pulse group was 20.0 percentage points above the dark group.",
-      "source": "Table 1, blue and dark rows",
-      "strength": "primary result"
+      "claims": [
+        {
+          "id": "s3-c1",
+          "text": "Blue group reached 90.0% at day 7",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        },
+        {
+          "id": "s3-c2",
+          "text": "Blue: 54/60 (90.0%); dark: 42/60 (70.0%)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        },
+        {
+          "id": "s3-c3",
+          "text": "+20.0 percentage points; Fisher p = 0.011 (unadjusted)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        },
+        {
+          "id": "s3-c4",
+          "text": "Synthetic endpoint counts: Table 1",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        }
+      ]
     },
     {
       "page": 4,
-      "claim": "The red group's observed endpoint was 3.3 percentage points above dark; this comparison does not establish equivalence.",
-      "source": "Table 1, red and dark rows",
-      "strength": "control result"
+      "claims": [
+        {
+          "id": "s4-c1",
+          "text": "Red and dark groups were close at day 7",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        },
+        {
+          "id": "s4-c2",
+          "text": "Red: 44/60 (73.3%); dark: 42/60 (70.0%)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        },
+        {
+          "id": "s4-c3",
+          "text": "+3.3 percentage points; Fisher p = 0.840 (unadjusted)",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "Table 1. Synthetic 7-day endpoint counts.\n\n| Group | Germinated / total | Proportion | Difference vs dark | Unadjusted Fisher p |\n| --- | ---: | ---: | ---: | ---: |\n| Dark | 42 / 60 | 70.0% | Reference | — |\n| Blue pulse | 54 / 60 | 90.0% | +20.0 percentage points | 0.011 |\n| Red pulse | 44 / 60 | 73.3% | +3.3 percentage points | 0.840 |"
+          }
+        }
+      ]
     },
     {
       "page": 5,
-      "claim": "The mechanism and post-germination vigour were not measured.",
-      "source": "Sec.4 Limitations",
-      "strength": "limitation"
+      "claims": [
+        {
+          "id": "s5-c1",
+          "text": "Receptor identity not tested",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "The blue-light effect is consistent with a photoreceptor-mediated cue, but we did\nnot identify the receptor, and seedling vigour beyond germination was not tested.\nThe 7-day window may miss delayed germination."
+          }
+        },
+        {
+          "id": "s5-c2",
+          "text": "Vigour beyond germination unknown",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "The blue-light effect is consistent with a photoreceptor-mediated cue, but we did\nnot identify the receptor, and seedling vigour beyond germination was not tested.\nThe 7-day window may miss delayed germination."
+          }
+        },
+        {
+          "id": "s5-c3",
+          "text": "7-day window may miss late germination",
+          "on": "slide",
+          "source": {
+            "file": "paper_synthetic.md",
+            "page": 1,
+            "quote": "The blue-light effect is consistent with a photoreceptor-mediated cue, but we did\nnot identify the receptor, and seedling vigour beyond germination was not tested.\nThe 7-day window may miss delayed germination."
+          }
+        }
+      ]
     }
   ]
 }

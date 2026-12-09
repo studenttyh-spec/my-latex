@@ -1,83 +1,54 @@
 ---
 name: paper-to-deck
-description: Turn a provided paper PDF or paper-derived research material into an evidence-anchored, editable academic deck (pptx) using the case's own master/layout template. Use for "论文转学术 PPT" / paper-to-slides tasks - extract the paper main line (question, method, key results, limitations), plan a claim-per-page narrative order, bind every page to a figure/table/section anchor, write real native speaker notes, and prepare a rendered preview for inspection. Do not use it to write the science, draw new charts, or polish prose.
+description: Convert an actual research paper into a source-verifiable, editable academic presentation on the assigned PowerPoint master and layouts. Use for 论文转学术 PPT, paper-to-slides, lab meetings and paper presentations with an explicit audience, duration, slide budget, native notes, and traceable figures or results.
 ---
 
-# Paper to academic deck (paper-to-deck)
+# Paper to academic presentation
 
-Convert one paper (or already-extracted research material) into a *speakable*,
-*verifiable*, *editable* academic deck. The unit of design is the **page claim**,
-not the paragraph.
+The result is a talk the assigned audience can give. Keep the paper's comparison, metric, denominator, uncertainty and scope. Use the current case's exact deliverable names and fields.
 
-## When to use
-- The task says 论文转学术 PPT / paper to slides / 学术汇报幻灯片.
-- Input is `/input/case.json` + `task.md`, plus the actual paper PDF/material
-  and an assigned template (`.pptx` / `.potx`) under `/input`.
-- Output must be an editable `.pptx` built on the **given** master/layouts,
-  with per-page evidence anchors and a PDF/PNG preview.
+## Read the real inputs
 
-Do **not** use for: literature review writing, scientific figure design,
-academic prose polishing, or generating results the paper does not contain.
+1. Read `/input/case.json` and `/input/task.md`, locate the actual paper, template and other case files. Work under `/app/work` and deliver to `/app/output`. Set `SKILL_DIR` to this file's parent, normally `/skills/weekly-skill`.
+2. Record audience, time, whether the count is exact or an upper bound, permitted formats and each original `output_contract` field. Save an honest draft result when a source is unavailable.
+3. Read the actual paper and view its figure/table pages. Record PDF page numbers separately from printed page numbers when they differ. Distinguish the paper's own measurements, background, comparisons and inference. Preserve units, denominators, uncertainty, controls and scope. State observed effects, never causal or equivalence conclusions unsupported by the paper.
+4. Run `python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect TEMPLATE`. Choose from the actual masters and layouts. Inspect slots for titles, content and figures. The new-deck path removes existing donor sample pages. When the case requires actual starting pages to be preserved, edit or migrate them separately with the available native tools.
 
-## Read the actual environment first
-Locate this SKILL.md in the loaded Skill directory, normally /skills/weekly-skill.
-Set `SKILL_DIR` to its absolute parent path and use the runtime's `python3`
-interpreter. Work in `/app/work`; create `/app/output` before writing.
-Inspect the actual files:
+## Plan claims, notes and evidence
+
+Use one main claim per slide and enough background for the stated audience. Assign timings for setup, method, primary result and its limits. Reserve notes for interpretation, transitions or likely questions. The plan contains `audience`, `duration_min`, `slide_count`, `count_mode` (`exact` or `maximum`), and ordered `pages`. Each page has `page` (1 based), `seconds`, `title`, `bullets`, `notes` and `layout` or both `master_index` and `layout_index`. Set `picture.path` and `picture.box` in EMU for a needed original asset. The shape stays editable and keeps the image's proportions.
+
+For a paper figure, inspect the source page, subpanel, axes, legend and caption. Crop the actual material by providing its PDF page, a confirmed caption fragment, and the actual bounding rectangle in PDF points:
+
+```sh
+python3 "$SKILL_DIR/scripts/crop_figure.py" --source PAPER.pdf --page N \
+  --caption 'Exact visible caption fragment' --clip LEFT TOP RIGHT BOTTOM \
+  --out /app/work/figure.png > /app/work/figure-origin.json
 ```
-python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx
-python3 "$SKILL_DIR/scripts/ppt_kit.py" theme   /input/<template>.pptx
+
+Check the rendered crop before using it. Put the real figure number and conditions next to it. For a scanned or non-extractable figure, inspect the page and disclose limitations. Link per-claim provenance to visible evidence rather than inventing a figure or computing a value from a chart shape.
+
+Create an evidence map covering slides 1 through N. Each claim has `id`, exact deck text (`text`), location (`on: "slide"` or `"notes"`), and a `source` with a relative `file`, one-based PDF `page`, a `quote` verified on that page, and optional `locator` for a table cell or subpanel. Include substantive factual claims in both slide content and notes. The evidence checker tests native slide or note wording, quote presence and quantitative literals where supported. Read the actual source to check meaning and argument strength; mark unknown or OCR-dependent claims accurately.
+
+## Build, render and verify the final delivery
+
+```sh
+python3 "$SKILL_DIR/scripts/ppt_kit.py" check-plan /app/work/plan.json
+python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template TEMPLATE \
+  --spec /app/work/plan.json --out /app/output/deck.pptx
+python3 "$SKILL_DIR/scripts/ppt_evidence.py" --evidence /app/output/evidence_map.json \
+  --deck /app/output/deck.pptx --source-root /input
 ```
-Parse the PDF yourself (e.g. `pdfplumber`/`pymupdf` if present, otherwise use the advertised PDF text extractor. Inspect actual page renders for tables, OCR, multipanel captions and formulas). Record page/section/figure/table
-coordinates as you go; they become the evidence anchors.
 
-## Workflow
-1. **Main line.** From the paper, write a 4-6 beat skeleton:
-   *problem -> gap -> method -> key results -> limitations -> takeaway*.
-   Each beat is one page claim expressed as a sentence.
-2. **Page plan.** One claim per page; 2-5 support bullets; decide which
-   figure/table belongs to which page. Keep the assigned audience, time and
-   slide-count budget from `case.json`/`task.md` fixed.
-3. **Evidence map.** Produce a JSON map with one row per page:
-   `{"page": n, "claim": "...", "source": "Fig.2 / Sec.3.4 / Table 1", "strength": "..."}`.
-   Validate it:
-   ```
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" check-evidence evidence_map.json
-   ```
-4. **Build the deck** on the real template:
-   ```
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template /input/tpl.pptx --spec spec.json --out /app/output/deck.pptx
-   ```
-   `spec.json` is an object with a `pages` array, each with `layout` (title/section/content/
-   two_content/title_only), `title`, `bullets`, optional `picture` (real figure
-   crop, contained not stretched), `notes`, and the page's `evidence` row.
-5. **Native notes.** Every page gets a `notes` array written for speaking
-   (transition, emphasis, expected question) - never a copy of the on-slide text.
-6. **Render + check.** Export to PDF/PNG (LibreOffice or the advertised
-   equivalent) and confirm the pptx matches the render. Record fonts, template
-   and file versions. Copy values using their stated denominator, uncertainty
-   and metric definition. A nonsignificant result only supports a bounded
-   statement about the observed comparison. Match exact slide count and the
-   rendered content to every row of the evidence map. If the template has
-   placeholder examples, use its layouts but replace the sample slides.
+Render the exact final PPTX using the provided office renderer. Read each rendered page for clipping, missing figures, contrast, text order, font substitution and scientific fidelity. If only PNG is requested, keep an internal PDF in `/app/work` for the text check. For figures traced with the crop helper, add the final slide number (`slide`) and native image shape ID (`shape_id`) to each provenance record; pass an array with `--figures` to check the images retained in the deck.
 
-## Output contract (per case)
-Keep the case's own `output_contract` keys; do not invent a shadow schema.
-Minimum honest payload under `/app/output`:
-- `deck.pptx` (real, editable, template-based) + rendered `deck.pdf` / PNG
-- `evidence_map.json` (page -> source anchor)
-- `result.json` with `case_id`, status, sources, uncertainty, change records.
+Map the original case keys to actual values in `/app/work/contract_values.json`. Include the evidence, sources, uncertainty and change record when requested. Resolve each required filename and field explicitly. Audit the produced deliverables and write the result:
 
-## Inputs / outputs
-- In: paper PDF/material, assigned template, `/input/case.json`, `task.md`.
-- Out: editable `.pptx`, PDF/PNG preview, evidence map, notes, `result.json`.
+```sh
+python3 "$SKILL_DIR/scripts/audit_delivery.py" --case /input/case.json \
+  --plan /app/work/plan.json --evidence /app/output/evidence_map.json \
+  --deck /app/output/deck.pptx --preview /app/output/deck.pdf --source-root /input \
+  --contract-values /app/work/contract_values.json --output /app/output/result.json
+```
 
-## Invocation (exact, SAFE synthetic example)
-See `examples/example_invocation.md`. Fixtures live in `fixtures/`.
-
-## Limitations (honest)
-- Overflow reporting is an **estimate**; confirm on the rendered PDF/PNG.
-- Charts/SmartArt/equations are not edited by this skill; keep the original
-  figure image and note the limitation instead of flattening the meaning.
-- The skill never fabricates data, citations, metrics or answers. Missing
-  material must be reported as missing/partial, not filled in.
+Repair missing evidence, unsupported claims, wrong layout slots or absent output first; rebuild and render the new deck. Preserve partial files and describe the exact limit if dependencies or source material prevent completion. Use the elapsed-time and tool budget from the actual case.
