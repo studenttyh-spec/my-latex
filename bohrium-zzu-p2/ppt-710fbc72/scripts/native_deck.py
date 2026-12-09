@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from pptx import Presentation
+from pptx.shapes.group import GroupShape
 
 
 def digest(path):
@@ -43,27 +44,37 @@ def edit(source, plan, output):
     return {"source_sha256":digest(source),"edited_sha256":digest(output),"slide_count":len(deck.slides),"changes":changes}
 
 
+def picture_shapes(shapes, groups=()):
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from picture_shapes(shape.shapes, groups + (shape.shape_id,))
+            continue
+        try:
+            image = shape.image
+        except (AttributeError, ValueError):
+            continue
+        yield groups, shape, image
+
+
 def assets(source, output):
-    output.mkdir(parents=True,exist_ok=True)
-    deck=Presentation(source)
-    rows=[]
-    for n, slide in enumerate(deck.slides,start=1):
-        for shape in slide.shapes:
-            try:
-                image=shape.image
-            except (AttributeError,ValueError):
-                continue
-            blob=image.blob
-            name=f"slide-{n}-shape-{shape.shape_id}.{image.ext}"
-            (output/name).write_bytes(blob)
+    output.mkdir(parents=True, exist_ok=True)
+    deck = Presentation(source)
+    rows = []
+    for n, slide in enumerate(deck.slides, start=1):
+        for groups, shape, image in picture_shapes(slide.shapes):
+            blob = image.blob
+            suffix = "-".join(str(i) for i in (*groups, shape.shape_id))
+            name = f"slide-{n}-shape-{suffix}.{image.ext}"
+            (output / name).write_bytes(blob)
             rows.append({
-                "slide":n,"slide_id":slide.slide_id,"shape_id":shape.shape_id,
-                "file":name,"width_emu":shape.width,"height_emu":shape.height,
-                "crop":[shape.crop_left,shape.crop_top,shape.crop_right,shape.crop_bottom],
-                "sha256":hashlib.sha256(blob).hexdigest(),
+                "slide": n, "slide_id": slide.slide_id, "shape_id": shape.shape_id,
+                "group_path": list(groups), "file": name, "width_emu": shape.width,
+                "height_emu": shape.height,
+                "crop": [shape.crop_left, shape.crop_top, shape.crop_right, shape.crop_bottom],
+                "sha256": hashlib.sha256(blob).hexdigest(),
             })
-    return {"source_sha256":digest(source),"assets":rows,
-            "coverage":"top-level picture shapes; native charts, grouped shapes and equation objects require separate handling"}
+    return {"source_sha256": digest(source), "assets": rows,
+            "coverage": "native picture shapes including groups. Geometry within groups remains local; charts and equations are separate."}
 
 
 def main():

@@ -43,3 +43,11 @@ diff chain on `fixtures/`. Fixture material is synthetic and safe.
 - Rendering preservation needs a real render; the helper reads fonts/size/media
   from the file, not pixels.
 - No fabricated values, citations or formal answers.
+
+## Verify editable source objects and assigned template
+
+Use `scripts/inventory.py diff SOURCE.pptx OUT.pptx --template TARGET.pptx`.
+The comparison reports placed images by content hash, nested grouping paths,
+editable chart treatment, tables, notes and numeric changes. Verify assignment
+of master, layout and target dimensions separately from preservation of source
+content. Reordered slides and intentional crop changes need case-specific review.

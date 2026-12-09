@@ -1,6 +1,6 @@
 ---
 name: academic-template-adaptation
-description: Adapt academic slides into an assigned master/layout template while preserving the source deck's identities, assets and key values. Use for "学术 PPT 模板与格式适配" / template-and-format adaptation tasks - inspect the real master/layout placeholders, rebuild pages on the correct layouts so theme fonts/colours/levels are truly inherited, preserve figure images and numeric values, and verify that theme fonts, slide size, media and key values survive. Report honest limitations for charts, equations and layouts that cannot be edited instead of flattening them.
+description: Adapt academic slides into an assigned master/layout template while preserving the source deck's identities, assets and key values. Use for "学术 PPT 模板与格式适配" / template-and-format adaptation tasks - inspect the real master/layout placeholders, rebuild pages on the correct layouts so theme fonts/colours/levels are truly inherited, preserve figure images and numeric values, and check target theme/layout independently from source image, chart, note and numeric preservation. Report honest limitations for charts, equations and layouts that cannot be edited instead of flattening them.
 ---
 
 # Academic template & format adaptation
@@ -28,32 +28,45 @@ case values in the fields and reporting missing evidence as partial.
 ## Read the actual environment first
 Never assume layout names. Probe the real file:
 ```
-python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx   REM masters/layouts/placeholders
-python3 "$SKILL_DIR/scripts/ppt_kit.py" theme   /input/<template>.pptx   REM major/minor fonts
-python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<source>.pptx     REM source identities
+python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx  
+python3 "$SKILL_DIR/scripts/ppt_kit.py" theme   /input/<template>.pptx  
+python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<source>.pptx    
 ```
 `pick_layout` selects by placeholder **type signature**, so it is robust to
 renamed labels; if an assigned layout genuinely lacks a placeholder, record the
 fallback rather than inventing one.
 
 ## Workflow
-1. Inventory the template (masters, layouts, placeholder idx/type) and the
-   source (theme fonts, slide size, `ppt/media/*`, key numeric values).
-2. Map each source page to a template layout by placeholder signature.
-3. Rebuild via `ppt_kit.py build` on the real template. Do **not** set font
-   names or colours unless required - leaving them unset preserves the theme.
-4. Geometrically adapt figures with `contain_picture` (contain, never stretch).
-5. Verify preservation:
+
+1. Read the actual source deck and assigned template. Inventory the source's
+   nested groups, placed images, editable charts, tables, text and notes.
+   Inspect the target's actual masters, layouts and placeholder geometry.
+   Sketch a source slide to target layout mapping and record which objects
+   must survive and what the task authorizes changing.
+2. When the case requests a limited edit to its starting deck, use that
+   editable deck as the base and modify the indicated elements in place.
+   When it assigns a separate target template, build on the actual template,
+   mapping authorized content to compatible native placeholders. On a per-page
+   build spec set both `master_index` and `layout_index` (zero based) when the
+   case fixes a specific layout. Review any unplaced slots in the build log. Preserve
+   original images without stretching and migrate native charts, tables and
+   notes when supported. If a required native object cannot be moved, keep
+   the editable partial file and record exactly what is missing.
+3. After writing the first usable deck, compare source content separately
+   from compliance with the assigned template:
+   ```sh
+   python3 "$SKILL_DIR/scripts/inventory.py" diff SOURCE.pptx OUT.pptx \
+     --template TARGET.pptx --out /app/output/preservation.json
    ```
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" preservation /input/<source>.pptx work/out.pptx
-   ```
-   Confirms `theme_fonts_equal`, `slide_size_equal`, and lists media before/after.
-6. Keep key values. Diff source vs output text to prove numbers, units, figure
-   numbers and captions were not altered:
-   ```
-   python3 "$SKILL_DIR/scripts/ppt_kit.py" diff /input/<source>.pptx work/out.pptx
-   ```
-7. Render to PDF/PNG; confirm pptx == render; record fonts and versions.
+   Use per-slide findings alongside the actual mapping. Source-to-target
+   size, theme, crop and layout changes can be legitimate. Compare placed
+   image hashes even if package part names changed. Review missing or added
+   native chart series, categories and values. The report identifies unsupported
+   native objects without claiming their preservation.
+4. Repair unapproved content losses. Render the actual editable PPTX and
+   examine every page for readable layout, retained axes and captions,
+   clipping, correct fonts and figure aspect. Preserve and describe the
+   best partial deck if the case cannot be completed.
 
 ## Output contract
 Keep the case's own `output_contract` keys. Minimum honest payload in
@@ -91,7 +104,7 @@ verify the affected spans; a rejected edit does not write a new deck.
 When the assignment specifies a different target template, build on that
 actual template after inventorying the source. Run
 `python3 "$SKILL_DIR/scripts/native_deck.py" assets START.pptx /app/work/assets`
-to recover and hash original top-level pictures without resampling. Track the
+to recover and hash original pictures, including nested groups without resampling. Track the
 source slide, shape and crop when migrating each figure; apply the original crop
 only if compatible with the target layout and task. Open the real source to
 check native charts, animations, equations and grouped assets separately.

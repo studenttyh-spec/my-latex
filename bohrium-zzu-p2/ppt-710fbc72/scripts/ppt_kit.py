@@ -148,7 +148,8 @@ def _types(layout_or_slide):
 def pick_layout(prs, kind="content"):
     """Choose a layout by placeholder *signature*, not by its label text."""
     best, best_score = None, None
-    for layout in prs.slide_layouts:
+    available = (layout for master in prs.slide_masters for layout in master.slide_layouts)
+    for layout in available:
         t = _types(layout)
         has_title = (P.TITLE in t) or (P.CENTER_TITLE in t)
         has_body = (P.BODY in t) or (P.OBJECT in t)
@@ -235,7 +236,16 @@ def build(template_path, spec, out_path, spec_dir=None):
     log = {"template": template_path, "out": out_path, "pages": [], "warnings": []}
     for i, page in enumerate(spec.get("pages", [])):
         kind = page.get("layout", "content")
-        layout = pick_layout(prs, kind)
+        layout = None
+        master_index, layout_index = page.get("master_index"), page.get("layout_index")
+        if master_index is not None or layout_index is not None:
+            if (type(master_index) is int and type(layout_index) is int
+                    and 0 <= master_index < len(prs.slide_masters)
+                    and 0 <= layout_index < len(prs.slide_masters[master_index].slide_layouts)):
+                layout = prs.slide_masters[master_index].slide_layouts[layout_index]
+            else:
+                log["warnings"].append("Page %d: requested master/layout missing; automatic fallback used." % (i + 1))
+        layout = layout if layout is not None else pick_layout(prs, kind)
         if layout is None:
             log["warnings"].append("no layout found for kind=%s on page %d" % (kind, i + 1))
             layout = prs.slide_layouts[0]
@@ -263,6 +273,9 @@ def build(template_path, spec, out_path, spec_dir=None):
         if page.get("notes"):
             set_notes(slide, page["notes"])
             filled.append("notes")
+        for field, true_slot in (("title", "title"), ("subtitle", "subtitle"), ("bullets", "body")):
+            if page.get(field) and true_slot not in filled:
+                log["warnings"].append("Page %d: layout has no native slot for %s; review or place it in an approved text box." % (i + 1, field))
         log["pages"].append({
             "slide": i + 1,
             "kind": kind,
