@@ -297,12 +297,13 @@ def _check_evidence(issues, ev, ref, kind, citation_mode, cite_text, stems,
     """Require ID-shaped citations to resolve to a real nonempty source."""
     tag = "%s '%s'" % (kind, ref)
     code = "E_%s_CITATION" % kind.upper()
+    if not ev:
+        if req:
+            severity = "error" if citation_mode else "warning"
+            issues.append(_issue(code if citation_mode else warn_code, severity,
+                                 "%s missing evidence/source" % tag, ref))
+        return
     if citation_mode:
-        if not ev:
-            issues.append(_issue(code, "error",
-                                 "%s has no evidence citation resolving to a "
-                                 "real source" % tag, ref))
-            return
         for token in _evidence_refs(ev, stems):
             if token not in cite_text:
                 issues.append(_issue(code, "error",
@@ -312,19 +313,35 @@ def _check_evidence(issues, ev, ref, kind, citation_mode, cite_text, stems,
                 issues.append(_issue(code, "error",
                                      "%s cites citation '%s' with no source text"
                                      % (tag, token), ref))
-    elif req and not ev:
-        issues.append(_issue(warn_code, "warning",
-                             "%s missing evidence/source" % tag, ref))
 
 
-def _drawn_node_colors(svg):
+def _drawn_shape_colors(svg):
     root = ET.fromstring(svg)
-    layer = root.find(".//*[@id='layer-nodes']")
-    if layer is None:
-        return set()
+    colors = set()
     marks = {"rect", "ellipse", "polygon"}
-    return {_norm_color(shape.get("fill")) for shape in layer.iter()
-            if shape.tag.rsplit("}", 1)[-1] in marks}
+    for layer_id in ("layer-nodes", "layer-groups"):
+        layer = root.find(f".//*[@id='{layer_id}']")
+        if layer is None:
+            continue
+        for shape in layer.iter():
+            if shape.tag.rsplit("}", 1)[-1] in marks:
+                colors.update(_norm_color(shape.get(key)) for key in ("fill", "stroke"))
+    return colors
+
+
+def _planned_shape_colors(nodes, groups):
+    colors = set()
+    group_strokes = {}
+    for group in groups:
+        colors.add(_norm_color(group.get("fill", "#fbfcfe")))
+        colors.add(_norm_color(group.get("stroke", "#cbd5e1")))
+        for identifier in group.get("nodes") or []:
+            group_strokes[identifier] = group.get("stroke")
+    for node in nodes:
+        colors.add(_norm_color(_node_fill(node)))
+        stroke = node.get("stroke") or group_strokes.get(node.get("id")) or "#4a5568"
+        colors.add(_norm_color(stroke))
+    return colors
 
 
 def validate(spec, svg=None):
@@ -347,15 +364,6 @@ def validate(spec, svg=None):
     citation_mode = bool(cite_text)
     citation_stems = set(_stem(cid) for cid in cite_text)
     citation_stems.discard("")
-    if svg is None:
-        placed_colors = {_norm_color(_node_fill(node)) for node in nodes
-                         if isinstance(node, dict)}
-    else:
-        try:
-            placed_colors = _drawn_node_colors(svg)
-        except ET.ParseError as exc:
-            placed_colors = set()
-            issues.append(_issue("E_SVG_PARSE", "error", str(exc)))
     if not nodes:
         issues.append(_issue("E_NO_NODES", "error", "spec has no nodes"))
     ids = {}
@@ -411,9 +419,18 @@ def validate(spec, svg=None):
             issues.append(_issue("W_LEGEND_MISSING", "warning",
                                  "relation '%s' used but absent from legend" % rel,
                                  rel))
+    visible_groups = layout(spec)[0] if nodes else []
+    if svg is None:
+        placed_colors = _planned_shape_colors(nodes, visible_groups)
+    else:
+        try:
+            placed_colors = _drawn_shape_colors(svg)
+        except ET.ParseError as exc:
+            placed_colors = set()
+            issues.append(_issue("E_SVG_PARSE", "error", str(exc)))
     # Explicit colour encodings must describe marks that are actually drawn.
     # Only declared colours are checked (decoration need not be declared), and
-    # only placed node fills count (not edge styling, groups or background).
+    # inspect fills and outlines on nodes and panels.
     meaning = {}
     for enc in spec.get("encodings") or []:
         if not isinstance(enc, dict):
@@ -427,7 +444,7 @@ def validate(spec, svg=None):
         if norm not in placed_colors:
             issues.append(_issue("E_ENCODING_UNUSED", "error",
                                  "declared colour '%s'%s does not appear in any "
-                                 "placed node fill" % (
+                                 "placed node or panel" % (
                                      enc.get("value"),
                                      " (%s)" % label if label else ""),
                                  enc.get("value")))
@@ -437,7 +454,6 @@ def validate(spec, svg=None):
                                  "colour %s is declared with conflicting meanings: "
                                  "%s" % (norm, "; ".join(sorted(labels))), norm))
     if nodes:
-        layout(spec)
         boxes = [(n["id"], n["_x"], n["_y"], n["_x"] + n["_w"], n["_y"] + n["_h"])
                  for n in nodes if "_x" in n]
         for i in range(len(boxes)):

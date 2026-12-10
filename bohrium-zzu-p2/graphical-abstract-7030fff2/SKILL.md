@@ -35,16 +35,24 @@ decorative illustration.
 3. **Choose visual channels deliberately**: position for reading order, fill
    colour for category/level, and put the mapping in `encodings` so the legend is
    checkable. Do not encode two different meanings with the same channel. Every
-   declared colour `value` must be a real colour used on a drawn node fill;
+   declared colour `value` must be a real colour used on a drawn node or panel
+   fill or outline (an outline counts, not node fills only); generic arrow
+   strokes, the canvas background and legend samples do not count, and
    decoration colours need not be declared.
 4. **Write** `/app/work/spec.json`, one `group` per panel.
 5. **Validate** and fix:
    `python3 scripts/drawkit.py validate /app/work/spec.json`.
-   When `citations` is present, ID-shaped evidence on nodes/edges (e.g. `S1`)
-   must resolve to a declared citation with nonempty `text`; free-text anchors
-   such as `"fixtures/source.md, Study design"` are kept as prose. A declared
-   colour that appears nowhere on a node fill is an error, as is one normalised
-   colour mapped to two different meanings.
+   Static `validate` checks the modeled visual marks: a declared colour that
+   appears on no node or panel fill or outline is an error, as is one normalised
+   colour mapped to two different meanings. The runtime render then checks the
+   actual rendered SVG; generic arrow strokes and legend samples do not count as
+   node/panel colour. When `citations` is present, ID-shaped evidence on
+   nodes/edges (e.g. `S1`) must resolve to a declared citation with nonempty
+   `text`; free-text anchors such as `"fixtures/source.md, Study design"` are
+   kept as prose. Citation-free specs are valid where source evidence is
+   optional, but explicit invalid IDs are still rejected. Set `require_evidence`
+   for the scientific relations that require an anchor. Review the source for
+   factual support.
 6. **Render/export/result:**
    `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
 7. **Inspect the real PNG/PDF** at print scale: reading order is unambiguous, the

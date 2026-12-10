@@ -56,7 +56,7 @@ illustrative demo data. It must not be cited as a real result.
 records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
 `artifacts`, `partial_notes`. No contract key or value is fabricated.
 
-## Source and encoding QA (v2)
+## Source and encoding QA (v3)
 
 `drawkit.py validate` now checks the evidence chain, not just its presence:
 
@@ -64,14 +64,19 @@ records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
    node/edge `evidence` (e.g. `S1`, `S1; S2`, or a list) must name a declared
    citation with nonempty `text`. Unknown, misspelled or empty-source ids are
    `E_NODE_CITATION` / `E_EDGE_CITATION`. Free-text anchors are never forced to
-   resolve, so legacy correct graphs and prose stay valid.
+   resolve, so legacy correct graphs and prose stay valid. Citation-free
+   navigation is valid when source evidence is optional, but an explicit
+   ID-shaped `evidence` that does not resolve is still rejected.
 2. **Colour encoding** - a declared, valid colour in `encodings` must actually
-   appear on a drawn node fill (`E_ENCODING_UNUSED`), and one normalised colour
+   appear on the fill or outline of a drawn node or panel (`E_ENCODING_UNUSED`), and one normalised colour
    declared with two different labels is `E_ENCODING_CONFLICT`. Generic edge
-   styling, groups, backgrounds and the legend are excluded, and decoration
+   styling, canvas backgrounds and the legend are excluded, and decoration
    colours need not be declared.
 
-The render commands verify the fill directly in the exported SVG. When these checks fail the run is `partial`: the real editable SVG and any renderer
+Static `validate` checks the colour on the modeled visual marks (node and panel
+fills and outlines); the runtime render then checks the actual rendered SVG.
+Generic arrow strokes and legend samples do not count as a node/panel colour.
+When these checks fail the run is `partial`: the real editable SVG and any renderer
 previews that succeeded are still written next to `result.json`, whose
 `partial_notes` lists each actionable error. The layout/render path is
 unchanged, so a normal synthetic spec still renders byte-identically.
@@ -98,10 +103,10 @@ py -3 scripts/drawkit.py selftest        # original tool self-test (no regressio
 | Symptom | Check |
 |---|---|
 | value not in source | remove it; record under `uncertainty` |
-| legend colour mismatch | `encodings` must match node `fill` |
-| declared colour unused | every colour `value` in `encodings` must appear on a drawn node fill (`E_ENCODING_UNUSED`) |
+| legend colour mismatch | `encodings` must match a node or panel fill or outline |
+| declared colour unused | every colour `value` in `encodings` must appear on a drawn node or panel fill or outline (`E_ENCODING_UNUSED`); static `validate` checks the modeled marks, the runtime checks the rendered SVG, and generic arrow strokes or legend samples do not count |
 | colour means two things | one normalised colour with two labels is `E_ENCODING_CONFLICT` |
-| unknown/missing citation id | ID-shaped node/edge `evidence` must resolve to a declared citation with nonempty `text` (`E_NODE_CITATION` / `E_EDGE_CITATION`); free-text anchors stay prose |
+| unknown/missing citation id | ID-shaped node/edge `evidence` must resolve to a declared citation with nonempty `text` (`E_NODE_CITATION` / `E_EDGE_CITATION`); citation-free navigation is valid when evidence is optional, but explicit invalid IDs are still rejected; free-text anchors stay prose |
 | wrong reading order | the `sequence` edge chain Q -> M -> R -> C |
 | `status: partial`, no preview | install a renderer; see `exports.notes` |
 | label clipped | raise `wrap`/`min_w` or set `pos` |
