@@ -25,18 +25,129 @@ write the requested files into /app/output. Read both task.md and case.json.
 Copy all requested field names into /app/output/result.json, placing verified
 case values in the fields and reporting missing evidence as partial.
 
-## Read the actual environment first
+## First command: run_case.py (preferred)
+
+`scripts/run_case.py` is the one-command delivery runner. It inspects the real
+template, calls `ppt_kit.open_template`/`ppt_kit.build`, transfers mapped native
+charts in scratch, verifies the target with `inventory.inspect` and (when a
+starting deck is given) source preservation with `inventory.diff`, then writes
+the deck, `preservation.json`, `adaptation_log.json` and `result.json`.
+
+```sh
+python3 "$SKILL_DIR/scripts/run_case.py" \
+  --case /input/case.json \
+  --template /input/ASSIGNED_TEMPLATE.pptx \
+  --plan /app/work/plan.json \
+  --output /app/output \
+  --source /input/STARTING_DECK.pptx
+```
+
+- `--template` accepts `.pptx` or `.potx`; its masters/layouts/theme and slide
+  size are inherited. It is never edited.
+- `--source` is optional and repeatable. A `.pptx`/`.potx` is compared as a
+  starting deck; `.md`/`.txt`/`.pdf` is recorded as the actual paper. The runner
+  does **not** extract or infer scientific claims from it.
+- `--case` is optional for plan-only runs, but supply it whenever the task has
+  `case_id`/`output_contract` fields.
+- Exit code is 0 when a deck was delivered (`complete` or `partial`) and 2 when
+  nothing usable was produced (`failed`). `result.json` is always written when
+  the output directory is usable.
+
+### Plan contract
+
+The plan is JSON. `pages` is a list using exactly the existing `ppt_kit.build`
+fields:
+
+```json
+{"pages": [
+  {"layout": "title", "title": "Example title", "subtitle": "Example subtitle",
+   "notes": ["Example speaker note"],
+   "evidence": {"page": 1, "claim": "Example claim", "source": "Example source"}},
+  {"layout": "content", "master_index": 0, "layout_index": 1,
+   "title": "Example section", "bullets": ["Example point"],
+   "notes": ["Example speaker note"],
+   "evidence": {"page": 2, "claim": "Example claim", "source": "Example source"}}
+]}
+```
+
+Allowed page fields: `layout`, `master_index`, `layout_index`, `title`,
+`title_size`, `subtitle`, `bullets`, `picture` (`path` + `box`), `notes`,
+`evidence`. Picture paths are resolved relative to the plan file. Unknown page
+fields are reported and ignored.
+
+The plan must already contain the actor-grounded claims, quotes, numbers and
+citations. This skill **does not invent scientific content**. Page `evidence`
+and `notes` are carried into `result.json` and `adaptation_log.json`; missing
+evidence is reported as uncertainty, not filled in.
+
+An optional top-level `native_charts` list is forwarded one item at a time to
+`native_deck.transfer_chart` before rendering. Each item keeps the existing
+chart-plan fields (`source_slide`, `source_shape_id`, `target_slide`,
+`box_emu`). To mix multiple source decks, give each item an explicit `source`
+path; with more than one `--source` deck an item without a mapped `source` is
+skipped and reported. A single `--source` deck is used automatically.
+
+For a case field with no standard artifact role, put the verified value under
+top-level `plan.contract_values`. For a declared evidence array the runner emits
+real page records. An evidence entry may reference a source file relative to the
+plan or case; the runner records its hash and checks literal text quotes. Preview
+page count must match the editable deck.
+
+### Preview policy (no mocks, ever)
+
+- Default: try an injected local renderer (`--renderer`), then a pty-free
+  LibreOffice process with a private `UserInstallation` profile, private cwd and
+  a hard `--render-timeout`, then (only with `--powerpoint-com`) installed
+  Windows PowerPoint COM if available.
+- `--preview-PDF PATH` is only for a PDF the actor has genuinely already
+  rendered from the **exact final deck**. The runner verifies the PDF signature,
+  copies it and records that exactness was not independently proven.
+- Bare `--preview-PDF` means "require a real self-render".
+- `--no-render` skips rendering.
+- If no real render is produced, `preview` is `null`/`unavailable`, the result
+  explains why, and **no placeholder or mock PDF is written**.
+
+Injected renderer example (explicit argv, no shell; a JSON array of strings is
+also accepted when a Windows path is awkward to quote):
+
+```sh
+python3 "$SKILL_DIR/scripts/run_case.py" ... \
+  --renderer "local-render --in {pptx} --outdir {outdir}"
+```
+
+### output_contract
+
+`case["output_contract"]` may map roles to literal filenames, or be a list of
+literal filenames / `{role, filename}` objects. The small documented mapping is:
+
+| role | accepted key aliases | default |
+|-|-|-|
+| deck | `deck`, `pptx`, `presentation`, `slides`, `output_deck` | `deck.pptx` |
+| pdf | `pdf`, `preview`, `preview_pdf`, `rendered_pdf` | `<deck stem>.pdf` |
+| preservation | `preservation`, `preserve`, `preservation_report` | `preservation.json` |
+| adaptation_log | `adaptation_log`, `log`, `build_log`, `change_record`, `report` | `adaptation_log.json` |
+| evidence | `evidence`, `evidence_report`, `evidence_map` | `evidence.json` |
+| result | `result`, `result_json`, `summary` | `result.json` |
+
+Filenames are literal **basenames**. Absolute paths, path separators, traversal
+and Windows-reserved names are rejected and fall back to the default name with
+an honest `partial` reason. Unknown original contract keys are preserved in
+`result["output_contract"]` as `null`; nothing is silently dropped. `result.json`
+is always written as the canonical result.
+
+## Read the actual environment first (manual fallback)
+
 Never assume layout names. Probe the real file:
 ```
-python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx  
-python3 "$SKILL_DIR/scripts/ppt_kit.py" theme   /input/<template>.pptx  
-python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<source>.pptx    
+python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<template>.pptx
+python3 "$SKILL_DIR/scripts/ppt_kit.py" theme   /input/<template>.pptx
+python3 "$SKILL_DIR/scripts/ppt_kit.py" inspect /input/<source>.pptx
 ```
 `pick_layout` selects by placeholder **type signature**, so it is robust to
 renamed labels; if an assigned layout genuinely lacks a placeholder, record the
 fallback rather than inventing one.
 
-## Workflow
+## Manual workflow (when the runner cannot be used)
 
 1. Read the actual source deck and assigned template. Inventory the source's
    nested groups, placed images, editable charts, tables, text and notes.
@@ -52,18 +163,6 @@ fallback rather than inventing one.
    original images without stretching and migrate native charts, tables and
    notes when supported. If a required native object cannot be moved, keep
    the editable partial file and record exactly what is missing.
-
-   To migrate a chart, run `inventory.py inspect SOURCE.pptx` and select its
-   actual slide number and `shape_id` from the chart record. Choose a free box
-   on the assigned target slide. After `build`, apply a JSON plan with
-   `source_slide`, `source_shape_id`, `target_slide` and `box_emu`
-   (left, top, width, height in EMU). Slide numbers are 1-based.
-   ```sh
-   python3 "$SKILL_DIR/scripts/native_deck.py" transfer-chart SOURCE.pptx      BASE.pptx CHART_PLAN.json OUT.pptx > chart_transfer.json
-   ```
-   The next transfer uses the preceding output as its base. Keep each transfer
-   report with the adaptation log. Confirm both the data and the final rendered
-   axes, labels and placement.
 3. After writing the first usable deck, compare source content separately
    from compliance with the assigned template:
    ```sh
@@ -80,17 +179,39 @@ fallback rather than inventing one.
    clipping, correct fonts and figure aspect. Preserve and describe the
    best partial deck if the case cannot be completed.
 
-## Output contract
-Keep the case's own `output_contract` keys. Minimum honest payload in
-`/app/output`:
-- `deck.pptx` on the assigned template + PDF/PNG preview
-- `preservation.json` (theme fonts, size, media, key-value diff)
-- `adaptation_log.json` (source page -> layout, fallbacks taken)
-- `result.json` with `case_id`, status, sources, uncertainty, change records.
+## Exact in-place edits use native_deck.py edit (separate path)
+
+`run_case.py` is a *template delivery* path: it builds a new deck from a plan.
+Do **not** use it for a case whose requirement is an exact, minimal in-place
+edit of an existing deck on its own layout. For that task, use the older,
+separate command:
+
+```sh
+python3 "$SKILL_DIR/scripts/native_deck.py" edit START.pptx EDITS.json OUT.pptx
+```
+
+An edit plan is an array such as
+`{"slide": 2, "shape_id": 4, "before": "Original phrase", "after": "Revised phrase"}`.
+For a note use `"target": "notes"` with the same slide and exact text fields.
+Inspect shape IDs with python-pptx, verify each old phrase is unique, and record
+that this helper preserves untouched native objects and text-run formatting.
+For text split across styled runs, work from the original deck manually and
+verify the affected spans; a rejected edit does not write a new deck.
+
+## Output contract (minimum honest payload)
+
+Keep the case's own `output_contract` keys. `run_case.py` writes:
+- the editable deck on the assigned template (contract deck name or `deck.pptx`)
+- a real PDF preview when a renderer is genuinely available (never a mock)
+- `preservation.json` (template assignment + source evidence, key-value diff)
+- `adaptation_log.json` (page -> layout, fallbacks, chart transfers)
+- `evidence` inside the result/adaptation log (and `evidence.json` if requested)
+- `result.json` with `case_id`, `status`, sources, artifacts, uncertainty,
+  `change_record`, page evidence, preview status and honest `partial_reasons`.
 
 ## Inputs / outputs
 - In: source content, assigned template, `/input/case.json`, `task.md`.
-- Out: template-adapted editable pptx + preview + preservation record.
+- Out: template-adapted editable pptx + real preview + preservation record.
 
 ## Limitations (honest)
 - Chart transfer supports top-level standard charts with one embedded XLSX
@@ -98,27 +219,6 @@ Keep the case's own `output_contract` keys. Minimum honest payload in
   SmartArt, equations and embedded OLE that require local editing in PowerPoint.
 - If a required layout is absent, the skill reports the fallback it used.
 - Overflow is an estimate; preservation of *rendering* is only confirmed by a
-  real LibreOffice/peer render.
+  real LibreOffice/peer render. No renderer means no preview, not a fake one.
 - No fabricated values, citations or formal answers.
-
-## Use the actual starting deck
-
-When the task is a targeted edit to a supplied deck on its own layout, run
-`python3 "$SKILL_DIR/scripts/native_deck.py" edit START.pptx EDITS.json OUT.pptx`.
-An edit plan is an array of items such as
-`{"slide": 2, "shape_id": 4, "before": "Original phrase", "after": "Revised phrase"}`.
-For a note use `"target": "notes"` with the same slide and exact text fields.
-Inspect shape IDs using python-pptx, and verify each old phrase is unique.
-The helper preserves untouched native objects and retains text run formatting.
-For text split across styled runs, work from the original deck manually and
-verify the affected spans; a rejected edit does not write a new deck.
-
-When the assignment specifies a different target template, build on that
-actual template after inventorying the source. Run
-`python3 "$SKILL_DIR/scripts/native_deck.py" assets START.pptx /app/work/assets`
-to recover and hash original pictures, including nested groups without resampling. Track the
-source slide, shape and crop when migrating each figure; apply the original crop
-only if compatible with the target layout and task. Open the real source to
-check native charts, animations, equations and grouped assets separately.
-Verify source text, values, footnotes and speaker notes against the adapted
-presentation, then render the result and record any unrecoverable objects.
+- No network access.
