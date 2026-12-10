@@ -9,8 +9,8 @@
 A narrow Skill for generating a deck from a paper and then editing it in
 recorded rounds (compress/expand/audience/language/figure swap) while keeping
 terms, symbols and figure numbers identical to the source. Ships the shared
-python-pptx helper `scripts/ppt_kit.py` (build + `diff` + evidence checks) and
-synthetic fixtures.
+python-pptx helper `scripts/ppt_kit.py` (build with verified original-PDF figure
+placement, `diff`, evidence checks) and synthetic fixtures.
 
 ## Dependencies / discovery
 - Python 3.9+; on Windows use `py -3` (`python` may be legacy 2.x).
@@ -78,6 +78,51 @@ placeholders by the exact OOXML clone `idx` reported by `inspect`:
 
 Pages without `placeholder_text` keep the existing legacy behaviour unchanged.
 
+### Verified original PDF figures (`picture`)
+
+A page may carry a `picture`. The legacy form is unchanged: a real image file
+plus an explicit EMU box, contained without distortion.
+
+```json
+{"layout": "content",
+ "picture": {"path": "figs/dose_curve.png", "box": [914400, 1600200, 5486400, 3200400]}}
+```
+
+To place the paper's **own** figure and prove where it came from, use the
+verified-PDF form instead:
+
+```json
+{"layout": "content", "master_index": 0, "layout_index": 5,
+ "title": "Dose response",
+ "picture": {
+   "source_pdf": "paper.pdf",
+   "source_page": 3,
+   "caption": "Figure 2. Germination vs. blue-light dose.",
+   "clip_pts": [72.0, 240.0, 468.0, 540.0],
+   "placeholder_idx": 1}}
+```
+
+- `source_pdf` is absolute or **relative to the spec directory** (`--spec`).
+- `source_page` is 1-based; `clip_pts` is `[x0, y0, x1, y1]` in PDF points.
+- `caption` must be an **exact on-page fragment**. The sibling
+  `crop_figure.crop` re-checks page bounds, that the clip lies on the page and
+  that the caption text really occurs on that page; a wrong/absent caption or an
+  off-page clip aborts with a clear error and writes no deck.
+- `placeholder_idx` is an **exact** `inspect` clone index for a native
+  `PICTURE`/`OBJECT` slot. The crop is contained inside that slot's real
+  geometry (aspect preserved, no stretch) and, where the slot supports it, is
+  inserted as a real editable picture (`insert_picture`) rather than a slide
+  screenshot. Text placeholders and speaker notes are untouched.
+- The asset is written next to the output as `<deck>_assets/*.png` unless the
+  page supplies `"asset"`. Its dpi defaults to 240 (100–600 allowed).
+- The page's `picture` log entry records the real PDF source SHA-256, page,
+  caption fragment, clip, asset SHA-256, the exact EMU geometry placed, and
+  whether the slot was native.
+
+An absent/ineligible slot, a non-integer or unknown `placeholder_idx`, a missing
+`source_pdf`/asset, or both `path` and `source_pdf` supplied at once aborts the
+build — no figure is fabricated and no slide is silently wrong.
+
 ## Native deck edit (targeted, keeps the original file)
 `py -3 scripts/native_deck.py edit START.pptx EDITS.json OUT.pptx`
 
@@ -109,5 +154,6 @@ Pages without `placeholder_text` keep the existing legacy behaviour unchanged.
 ## Limitations
 - No rendering inside the package; overflow is an estimate.
 - Cannot edit charts/SmartArt/equations; keep the original figure image.
-- Version diff is text+notes level, not pixel-perfect layout diff.
+- Version diff is text+notes+image level (image content hash and placement,
+  including grouped pictures), not a pixel-perfect layout diff.
 - No fabricated science, metrics or citations.

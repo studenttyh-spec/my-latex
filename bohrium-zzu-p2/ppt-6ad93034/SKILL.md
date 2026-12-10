@@ -75,11 +75,30 @@ paper/material; do not infer content from labels.
    ```
    python3 "$SKILL_DIR/scripts/ppt_kit.py" diff deck_v1.pptx deck_v2.pptx > round1_diff.json
    ```
-   `diff_decks` reports added/removed/modified slides (text + notes).
-5. **Figure insertion.** Reference the paper's real figure image; insert it with
-   `contain_picture` (aspect preserved, no stretch) and keep caption/number/units
-   next to it. Mark figures that must stay as the original image vs. those you
-   may redraw with the case's data.
+   `diff_decks` reports added/removed/modified slides (text + notes) and, per
+   slide, added/removed/changed **image content and placement** (source hash +
+   EMU geometry + crop, grouped pictures included), so figure-only revisions are
+   auditable.
+5. **Figure insertion.** Reference the paper's real figure image. The legacy
+   `picture.path` + `picture.box` (EMU) form contains it aspect-preserved. To
+   place the paper's own figure and prove provenance, use the verified-PDF form:
+   ```
+   {"picture": {"source_pdf": "paper.pdf", "source_page": 3,
+                "caption": "Figure 2. Germination vs. blue-light dose.",
+                "clip_pts": [72.0, 240.0, 468.0, 540.0],
+                "placeholder_idx": 1}}
+   ```
+   `source_pdf` is relative to the spec directory; `source_page` is 1-based and
+   `clip_pts` is `[x0, y0, x1, y1]` in PDF points. The sibling
+   `crop_figure.crop` verifies the page, clip and exact on-page caption, and the
+   crop is contained in the **exact native PICTURE/OBJECT slot** named by
+   `placeholder_idx` (from `inspect`) as a real editable picture, not a slide
+   screenshot; text placeholders and notes are preserved. A wrong caption, an
+   absent/ineligible slot or a missing asset aborts the build with a clear error
+   and writes no deck (no fabricated figure, no silently wrong slide). The page
+   log records the PDF source hash, page, caption, clip, asset hash and placed
+   EMU geometry. Keep caption/number/units next to the figure and mark figures
+   that must stay as the original image.
 6. **Render + check.** Export PDF/PNG; confirm pptx == render; log fonts and
    versions.
 

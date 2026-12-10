@@ -25,6 +25,21 @@ REM 5) Render for visual check (if LibreOffice present):
 soffice --headless --convert-to pdf --outdir "%WORK%" "%WORK%\deck_v2.pptx"
 ```
 
+Optional, text-only example of the verified-PDF `picture` field (no binary is
+shipped; point `source_pdf` at your own inspected paper and confirm the exact
+on-page caption first). A page whose layout has a native picture slot with
+`idx` from `inspect` can carry:
+
+```json
+{"picture": {"source_pdf": "paper.pdf", "source_page": 3,
+             "caption": "Figure 2. Germination vs. blue-light dose.",
+             "clip_pts": [72.0, 240.0, 468.0, 540.0],
+             "placeholder_idx": 1}}
+```
+
+`build` crops that inspected rectangle, refuses a wrong/absent caption or slot,
+and logs the PDF source hash, page, clip, asset hash and placed EMU geometry.
+
 Expected (illustrative, **not** a formal case result):
 - `diff` reports `slides_a:4, slides_b:4` and one `modified` entry for slide 3
   (its bullets changed), with the before/after text captured.
