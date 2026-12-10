@@ -127,6 +127,8 @@ compared; a difference fails with `VALUE_INVARIANT_VIOLATION`.
 
 ## Error codes
 
+- `AXIS_UNIT_MISMATCH`: explicit units disagree on a shared numeric axis, or a design revision changes a declared axis unit while keeping the values. Normalize data before plotting.
+
 `SPEC_UNREADABLE`, `SPEC_INVALID_JSON`, `SPEC_INVALID`,
 `CHART_TYPE_UNSUPPORTED`, `SOURCE_NOT_FOUND`, `SOURCE_HASH_MISMATCH`,
 `SOURCE_HASH_INVALID`, `SOURCE_KIND_INVALID`, `SOURCE_INLINE_INVALID`,

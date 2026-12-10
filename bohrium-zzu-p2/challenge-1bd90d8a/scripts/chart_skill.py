@@ -56,6 +56,85 @@ def _base_dir_for(spec_path, spec):
     return os.path.dirname(os.path.abspath(spec_path))
 
 
+def _normalize_unit(value):
+    """Normalize a unit the same way the source-level error-unit check does.
+
+    Whitespace is collapsed and the micro sign is unified so that ``"µV"`` and
+    ``"μV"`` compare equal and ``"uOhm  cm"`` matches ``"uOhm cm"``. This reuses
+    the existing normalizer's semantics rather than inventing a conversion.
+    """
+    return " ".join(str(value).replace("µ", "μ").split())
+
+
+def _explicit_unit(value):
+    """Return a normalized unit only when one was explicitly declared."""
+    if not isinstance(value, str):
+        return None
+    normalized = _normalize_unit(value)
+    return normalized or None
+
+
+def _axis_label_unit(spec, axis):
+    axis_spec = (spec.get("axes") or {}).get(axis) or {}
+    label = axis_spec.get("label")
+    return label.get("unit") if isinstance(label, dict) else None
+
+
+def _check_axis_units(spec):
+    """Check declared units on each shared numeric axis before reading values."""
+    for axis in ("x", "y"):
+        label_unit = _axis_label_unit(spec, axis)
+        reference = _explicit_unit(label_unit)
+        reference_desc = f"axes.{axis}.label.unit"
+        for series in spec["series"]:
+            if series[axis].get("type", "number") != "number":
+                continue
+            observation_unit = _explicit_unit(series[axis].get("unit"))
+            for channel in (axis, axis + "err"):
+                original = (series.get(channel) or {}).get("unit")
+                unit = _explicit_unit(original)
+                if unit is None:
+                    continue
+                # The source resolver reports the more specific error-unit mismatch.
+                if channel != axis and observation_unit and unit != observation_unit:
+                    continue
+                if reference is None:
+                    reference = unit
+                    reference_desc = f"series {series['id']!r}, channel {channel}"
+                    continue
+                if unit != reference:
+                    raise ChartError(
+                        "AXIS_UNIT_MISMATCH",
+                        f"Series {series['id']!r}, channel {channel} declares "
+                        f"{original!r} but {reference_desc} declares {reference!r}. "
+                        "Normalize the data units before plotting.",
+                        {"case_id": spec.get("case_id"), "axis": axis,
+                         "series": series["id"], "channel": channel,
+                         "channel_unit": original, "reference": reference_desc,
+                         "reference_unit": reference, "axis_label_unit": label_unit},
+                    )
+
+
+def _check_revised_axis_units(base, revised):
+    for axis in ("x", "y"):
+        original = _explicit_unit(_axis_label_unit(base, axis))
+        changed = _explicit_unit(_axis_label_unit(revised, axis))
+        if original and changed and changed != original:
+            raise ChartError(
+                "AXIS_UNIT_MISMATCH",
+                f"The design patch relabels {axis} from {original!r} to "
+                f"{changed!r} without changing source values.",
+                {"case_id": base.get("case_id"), "axis": axis,
+                 "original_unit": original, "changed_unit": changed},
+            )
+
+
+def _validate_spec_and_units(spec):
+    """Validate structure and then axis/unit honesty before any artifact."""
+    validate_spec(spec)
+    _check_axis_units(spec)
+
+
 def _parse_formats(value):
     if not value:
         return None
@@ -120,7 +199,7 @@ def cmd_inspect(args):
 def cmd_validate(args):
     try:
         spec = load_json(args.spec)
-        validate_spec(spec)
+        _validate_spec_and_units(spec)
         base_dir = _base_dir_for(args.spec, spec)
         table, resolved = resolve_series(spec, base_dir)
         counts = [
@@ -143,6 +222,7 @@ def cmd_validate(args):
 
 
 def _render_to(spec, spec_path, out_dir, args):
+    _validate_spec_and_units(spec)
     base_dir = _base_dir_for(spec_path, spec)
     formats = _parse_formats(args.formats)
     manifest = render_chart(spec, base_dir, out_dir, formats=formats,
@@ -191,8 +271,9 @@ def cmd_revise(args):
         base_spec = load_json(args.base)
         patch = load_json(args.patch, "patch")
         merged, changes = merge_design_patch(base_spec, patch)
-        validate_spec(base_spec)
-        validate_spec(merged)
+        _validate_spec_and_units(base_spec)
+        _validate_spec_and_units(merged)
+        _check_revised_axis_units(base_spec, merged)
         base_dir = _base_dir_for(args.base, base_spec)
         _, base_resolved = resolve_series(base_spec, base_dir)
         _, merged_resolved = resolve_series(merged, base_dir)
@@ -327,6 +408,8 @@ def cmd_run_case(args):
         base_dir = case_dir
         if args.source_dir:
             base_dir = os.path.abspath(args.source_dir)
+
+        _validate_spec_and_units(spec)
 
         resolved_spec_path = os.path.join(args.work, "spec_used.json")
         write_json(resolved_spec_path, spec)

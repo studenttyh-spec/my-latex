@@ -77,6 +77,15 @@ A spec is an independent JSON document. The minimum is `schema_version`,
 
 Full schema and failure codes: `references/spec_schema.md`.
 
+**Unit consistency.** Raw source values are plotted in their cell units, so an
+explicit numeric `x`/`y` channel `unit` (and any explicit `xerr`/`yerr` unit)
+must match an explicit `axes.x`/`axes.y` `label.unit` after the same
+whitespace/micro-sign normalization used for error units. A conflict fails closed
+with `AXIS_UNIT_MISMATCH` (case/axis/series evidence in `result.json`) instead of
+guessing a conversion. This is checked on public create (`validate`, `render`,
+`run-case`) and design-only `revise` (both base and merged specs). Omitted units,
+category axes and exact same-unit specs keep working unchanged.
+
 ## Fail-closed behaviour
 
 On any missing/inconsistent cell, field, row, key, error column, provenance or
