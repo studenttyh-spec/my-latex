@@ -62,6 +62,17 @@ Rules enforced only when the fields are present:
 - Invalid field shapes (`E_PORTS_TYPE`, `E_PORT_ID`, `E_DUP_PORT`,
   `E_PORT_DIR`, `E_NODE_STEP`) are reported with the node/edge `ref`.
 
+### Parallel edges with declared ports
+
+Two edges between the same ordered node pair are treated as **parallel only
+when each explicitly declares a distinct `from_port`/`to_port` pair**. Those
+edges get deterministic, separate routed endpoints and label positions so they
+no longer draw the same `d` path or overlap, and the duplicate-edge identity
+includes the exact port ids so they are not reported as `W_DUP_TRIPLE`
+(malformed or unhashable port values are guarded and cannot crash validation).
+Specs that declare no such parallel ports keep their original geometry
+byte-for-byte.
+
 Failures make the run `partial` but **do not discard the diagram**: the editable
 SVG and any PNG/PDF are still written, and the issues are listed in
 `validation.issues` plus a `port_audit` of every resolved endpoint
