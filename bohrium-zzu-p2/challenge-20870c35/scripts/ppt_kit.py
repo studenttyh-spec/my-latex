@@ -17,7 +17,8 @@ What it does:
   * check a per-page evidence map for missing claim / source anchors,
   * check a report-organization plan (audience, duration, slide budget),
   * reconcile a plan and an evidence map by slide number + normalized claim
-    (duplicates, bad/missing/extra pages, claim mismatches, timing),
+    (duplicates, bad/missing/extra pages, claim mismatches, timing), with an
+    optional fixed `--exact-slides N` and an explicit invalid-duration report,
   * a clearly-labelled overflow *estimate* (heuristic, not a renderer).
 
 Honest limits (see README):
@@ -334,11 +335,36 @@ def _bad_seconds(page, raw):
     }
 
 
+def _bad_duration(raw):
+    return {
+        "issue": "invalid_duration",
+        "duration_min": raw,
+        "hint": "duration_min must be a finite number of minutes greater than "
+                "zero; omit it to skip the timing budget check",
+    }
+
+
+def _finite_minutes(raw):
+    """Return duration_min as finite positive minutes, or None when unusable."""
+    if raw is None or raw == "" or isinstance(raw, bool):
+        return None
+    try:
+        minutes = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(minutes) or minutes <= 0:
+        return None
+    return minutes
+
+
 def _timing_problems(plan):
     """Validate optional explicit per-page seconds.
 
     If a plan carries no page `seconds`, this returns no problems, so the
-    original check-plan behaviour is unchanged for legacy plans.
+    original check-plan behaviour is unchanged for legacy plans. When page
+    seconds *are* present and a `duration_min` is supplied, that duration must
+    be a finite positive number; a non-finite/invalid value is reported
+    explicitly instead of silently skipping the budget comparison.
     """
     problems = []
     timed = []
@@ -363,18 +389,20 @@ def _timing_problems(plan):
     total = round(sum(value for _, value in timed), 3)
     duration_min = plan.get("duration_min") if isinstance(plan, dict) else None
     if timed and duration_min not in (None, ""):
-        try:
-            budget_s = float(duration_min) * 60.0
-        except (TypeError, ValueError):
-            budget_s = None
-        if budget_s is not None and total > budget_s + 1e-9:
-            problems.append({
-                "issue": "seconds_overflow",
-                "total_seconds": total,
-                "duration_s": round(budget_s, 3),
-                "over_seconds": round(total - budget_s, 3),
-                "hint": "reduce explicit per-page seconds or increase duration_min",
-            })
+        minutes = _finite_minutes(duration_min)
+        if minutes is None:
+            # Provided but unusable: say so rather than silently ignoring it.
+            problems.append(_bad_duration(duration_min))
+        else:
+            budget_s = minutes * 60.0
+            if total > budget_s + 1e-9:
+                problems.append({
+                    "issue": "seconds_overflow",
+                    "total_seconds": total,
+                    "duration_s": round(budget_s, 3),
+                    "over_seconds": round(total - budget_s, 3),
+                    "hint": "reduce explicit per-page seconds or increase duration_min",
+                })
     return problems, total, len(timed)
 
 
@@ -404,6 +432,18 @@ def _page_number(entry):
     """Return a positive-ish int slide number, or None when invalid."""
     raw = entry.get("page")
     if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, float) and not raw.is_integer():
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _declared_slide_count(raw):
+    """Return a declared slide_count as an int, or None when unusable."""
+    if raw is None or raw == "" or isinstance(raw, bool):
         return None
     if isinstance(raw, float) and not raw.is_integer():
         return None
@@ -626,12 +666,17 @@ HUMAN_REVIEW = [
 ]
 
 
-def check_organization(plan, evidence, deck_path=None):
+def check_organization(plan, evidence, deck_path=None, exact_slides=None):
     """Reconcile an org plan and an evidence map by slide number + claim.
 
     The two legacy checks each pass a self-consistent-looking file in
     isolation. This check catches cross-file drift: duplicate/invalid pages,
     missing/extra pages, missing anchors, and claims that do not line up.
+
+    When ``exact_slides`` is given (the fixed slide count of a case), the
+    planned unique page count and the declared ``slide_count`` (when present)
+    must equal it, and a supplied deck must measure that same native slide
+    count. Callers that do not pass it keep the previous behaviour.
     """
     problems = []
     if not isinstance(plan, dict):
@@ -715,19 +760,50 @@ def check_organization(plan, evidence, deck_path=None):
 
     duration_s = None
     if plan.get("duration_min") not in (None, ""):
-        try:
-            duration_s = round(float(plan["duration_min"]) * 60.0, 3)
-        except (TypeError, ValueError):
-            duration_s = None
+        minutes = _finite_minutes(plan["duration_min"])
+        if minutes is not None:
+            duration_s = round(minutes * 60.0, 3)
+
+    # Optional fixed-count check for official cases with a set slide count.
+    if exact_slides is not None:
+        if isinstance(exact_slides, bool) or not isinstance(exact_slides, int) \
+                or exact_slides <= 0:
+            problems.append({
+                "issue": "invalid_exact_slides",
+                "exact_slides": exact_slides,
+                "hint": "pass a positive integer slide count to --exact-slides",
+            })
+        else:
+            if len(plan_by) != exact_slides:
+                problems.append({
+                    "issue": "exact_slides_plan_mismatch",
+                    "file": "plan",
+                    "expected": exact_slides,
+                    "actual": len(plan_by),
+                    "hint": "the plan must contain exactly the case's unique "
+                            "page count; add or remove planned pages",
+                })
+            declared = plan.get("slide_count")
+            if declared not in (None, ""):
+                declared_int = _declared_slide_count(declared)
+                if declared_int != exact_slides:
+                    problems.append({
+                        "issue": "exact_slides_declared_mismatch",
+                        "file": "plan",
+                        "expected": exact_slides,
+                        "declared": declared,
+                        "hint": "set slide_count to the case's fixed slide count",
+                    })
 
     deck = None
     if deck_path:
         expected_pages = len(plan_by)
         if not expected_pages:
-            try:
-                expected_pages = int(plan.get("slide_count") or 0)
-            except (TypeError, ValueError):
-                expected_pages = 0
+            expected_pages = _declared_slide_count(plan.get("slide_count")) or 0
+        if exact_slides is not None and isinstance(exact_slides, int) \
+                and not isinstance(exact_slides, bool) and exact_slides > 0:
+            # The fixed count is authoritative for the measured deck.
+            expected_pages = exact_slides
         expected_claims = {}
         for number, entry in plan_by.items():
             visible = (_plain_text(entry.get("visible_claim"))
@@ -747,6 +823,7 @@ def check_organization(plan, evidence, deck_path=None):
             "paired_pages": len(set(plan_by) & set(ev_by)),
             "matched_claims": matched_claims,
             "declared_slide_count": plan.get("slide_count"),
+            "exact_slides": exact_slides,
             "duration_s": duration_s,
             "explicit_seconds_pages": timed_pages,
             "explicit_seconds_total": total_seconds,
@@ -834,6 +911,10 @@ def main(argv=None):
     p.add_argument("evidence")
     p.add_argument("--deck", default=None,
                    help="optional built .pptx to measure slide count + native notes")
+    p.add_argument("--exact-slides", type=int, default=None, metavar="N",
+                   help="optional fixed slide count for official cases: require "
+                        "the plan's unique page count, declared slide_count (when "
+                        "present) and measured deck slide count to equal N")
     p = sub.add_parser("preservation"); p.add_argument("source"); p.add_argument("out")
 
     args = ap.parse_args(argv)
@@ -855,7 +936,8 @@ def main(argv=None):
                          ensure_ascii=False, indent=2))
     elif args.cmd == "check-organization":
         report = check_organization(_load_json(args.plan), _load_json(args.evidence),
-                                    deck_path=args.deck)
+                                    deck_path=args.deck,
+                                    exact_slides=args.exact_slides)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report["ok"] else 1
     elif args.cmd == "preservation":

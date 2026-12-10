@@ -26,7 +26,9 @@ deck with native notes. Ships the shared python-pptx helper
    py -3 scripts\ppt_kit.py check-organization org_plan.json evidence_map.json
    ```
    (use `python3 .../ppt_kit.py check-organization ...` outside Windows).
-   The individual `check-plan` / `check-evidence` commands still exist.
+   When the case fixes a slide count `N`, add `--exact-slides N`; generic
+   callers that only have a budget omit it. The individual `check-plan` /
+   `check-evidence` commands still exist.
 3. Write `spec.json` in the page order chosen, with notes and evidence per page.
 4. Build, render, and visually inspect. Optionally re-run the reconciler with
    `--deck deck.pptx` to measure slide count, native notes and the expected
@@ -47,16 +49,36 @@ claims where relevant:
 - `missing_claim`, `missing_source`,
 - `claim_mismatch`,
 - `page_order` (rows must be 1..N in presentation order),
-- explicit-timing problems (`invalid_seconds`, `seconds_overflow`),
+- explicit-timing problems (`invalid_seconds`, `invalid_duration`,
+  `seconds_overflow`),
 - `missing_visible_claim` under `--deck` (page + expected text).
 
 Timing is opt-in: if any page has `seconds`, each value must be a positive
-finite number and the sum must be `<= duration_min * 60`. If no page has
-`seconds`, behaviour is identical to the legacy `check-plan` (no timing
-problems are invented).
+finite number and the sum must be `<= duration_min * 60`. Once page `seconds`
+are present, a supplied `duration_min` that is missing, non-finite or
+non-positive is reported explicitly as `invalid_duration` rather than being
+silently ignored. If no page has `seconds`, behaviour is identical to the
+legacy `check-plan` (no timing problems are invented, and `duration_min` is
+not judged).
+
+### Fixed slide count (`--exact-slides N`)
+Official cases publish a **fixed** slide count; generic callers use
+`slide_count` only as a budget. Pass `--exact-slides N` when the case fixes it
+(the `N` from `case.json` / `task.md`). The flag is explicit and additive:
+- the plan's **unique** page count (`len(unique pages)`) must equal `N` -
+  otherwise `exact_slides_plan_mismatch`;
+- the plan's declared `slide_count`, **when provided**, must equal `N` -
+  otherwise `exact_slides_declared_mismatch`;
+- when `--deck` is also supplied, the **measured native slide count** must
+  equal `N` (reported through the deck's `deck_page_count_mismatch`);
+- a non-positive/non-integer value is reported as `invalid_exact_slides`.
+
+Omitting `--exact-slides` keeps the previous behaviour exactly (no
+fixed-count requirement), so existing callers are unchanged.
 
 `--deck deck.pptx` is an optional measured path: it opens the built deck,
-compares its slide count with the number of unique plan pages, checks that
+compares its slide count with the number of unique plan pages (or with `N`
+when `--exact-slides N` is given), checks that
 every slide has real native speaker notes, and verifies the expected visible
 claim on the expected slide. The expected text is the plan row's optional
 `visible_claim` when present, otherwise its `claim`. The comparison reuses the
@@ -95,7 +117,9 @@ from `fixtures/`. Fixture material is synthetic and safe.
 - `py -3 scripts/ppt_kit.py check-plan fixtures/org_plan.json`
 - `py -3 scripts/ppt_kit.py check-evidence fixtures/evidence_map.json`
 - `py -3 scripts/ppt_kit.py check-organization fixtures/org_plan.json fixtures/evidence_map.json`
+- `py -3 scripts/ppt_kit.py check-organization org_plan.json evidence_map.json --exact-slides 5`
 - `py -3 scripts/ppt_kit.py check-organization org_plan.json evidence_map.json --deck deck.pptx`
+- `py -3 scripts/ppt_kit.py check-organization org_plan.json evidence_map.json --exact-slides 5 --deck deck.pptx`
 - `py -3 scripts/ppt_kit.py inspect <deck.pptx>`
 - Smoke: `py -3 ../smoke/smoke_test.py --mode organization`
 

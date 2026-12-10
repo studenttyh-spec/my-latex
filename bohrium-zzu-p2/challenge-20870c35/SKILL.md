@@ -48,25 +48,40 @@ slide count. Use those verbatim; do not loosen them.
    attach a backup slide / reference per anticipated question.
 6. **Validate + build.** Run the cross-file reconciliation on *your own*
    generated `org_plan.json` + `evidence_map.json` (the fixtures are only for a
-   smoke demo):
+   smoke demo). When the case fixes a slide count `N` (official cases do; it
+   is the `slide_count` in `case.json` / `task.md`), pass `--exact-slides N`:
    ```
    python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
-       org_plan.json evidence_map.json
+       org_plan.json evidence_map.json --exact-slides N
    python3 "$SKILL_DIR/scripts/ppt_kit.py" build --template <tpl> --spec <spec> --out deck.pptx
    python3 "$SKILL_DIR/scripts/ppt_kit.py" check-organization \
-       org_plan.json evidence_map.json --deck deck.pptx
+       org_plan.json evidence_map.json --exact-slides N --deck deck.pptx
    ```
+   For a generic caller that only has a **budget**, omit `--exact-slides` and the
+   old behaviour is unchanged (no fixed-count requirement). `--exact-slides N`
+   is explicit: it requires the plan's **unique** page count to equal `N`, the
+   plan's declared `slide_count` (when present) to equal `N`, and, when
+   `--deck` is also given, the **measured native slide count** to equal `N`
+   (reported as `exact_slides_plan_mismatch`,
+   `exact_slides_declared_mismatch`, and the deck's
+   `deck_page_count_mismatch`). A positive integer is required; anything else
+   is reported as `invalid_exact_slides`.
    `check-organization` pairs rows by slide number and a normalized claim
    string (only Unicode composition and whitespace are normalized). It
    flags duplicate/invalid pages, pages missing from either file, extra or
    unsupported evidence, missing claim/source anchors, claim mismatches,
    non-1..N page order, and explicit per-page `seconds` that are non-positive
-   or sum past `duration_min * 60`. A plan with no page `seconds` keeps the
-   legacy `check-plan` behaviour. `--deck` checks the measured slide count
-   against the unique plan pages, that every slide has real native notes, and
-   that the expected visible claim is on the expected slide: it reads native
-   titles/bullets (including grouped shapes and table cells), never speaker
-   notes, and requires a complete title/paragraph match - not a substring.
+   or sum past `duration_min * 60`. Timing is opt-in: a plan with no page
+   `seconds` keeps the legacy `check-plan` behaviour and its `duration_min` is
+   never judged. But once page `seconds` are present, a supplied
+   `duration_min` that is missing, non-finite or non-positive is reported
+   explicitly (`invalid_duration`) instead of being silently skipped. `--deck`
+   checks the measured slide count against the unique plan pages (or against
+   `N` when `--exact-slides` is given), that every slide has real native notes,
+   and that the expected visible claim is on the expected slide: it reads
+   native titles/bullets (including grouped shapes and table cells), never
+   speaker notes, and requires a complete title/paragraph match - not a
+   substring.
    The expected text is the plan row's optional `visible_claim` when present,
    otherwise its `claim`. When the on-slide title or bullet must be shortened
    or reworded, set `visible_claim` to that exact on-slide text; otherwise
