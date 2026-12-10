@@ -10,6 +10,7 @@ through any discovered renderer, and assemble result.json that preserves every
 original output_contract key plus case_id. No network. No external data.
 """
 import argparse
+import base64
 import copy
 import json
 import math
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from xml.sax.saxutils import escape
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
@@ -749,6 +751,84 @@ def edit_svg(svg, edits):
 
 
 # ---- exports -------------------------------------------------------------- #
+_MARKER_ATTRIBUTES = ("marker", "marker-start", "marker-mid", "marker-end")
+_MARKER_CSS = re.compile(r"(?:^|[;{])\s*marker(?:-(?:start|mid|end))?\s*:\s*url\s*\(", re.I)
+_SVG_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_LENGTH = re.compile(r"^\s*(%s)\s*(px|pt|pc|mm|cm|in|q)?\s*$" % _SVG_NUMBER, re.I)
+_UNIT_TO_PX = {"px": 1.0, "pt": 96.0 / 72.0, "pc": 16.0,
+               "in": 96.0, "cm": 96.0 / 2.54, "mm": 96.0 / 25.4,
+               "q": 96.0 / 101.6}
+
+
+def svg_has_markers(root):
+    """Detect marker references in real attributes or CSS declarations."""
+    for element in root.iter():
+        if any(re.match(r"\s*url\s*\(", element.get(key, ""), re.I)
+               for key in _MARKER_ATTRIBUTES):
+            return True
+        if _MARKER_CSS.search(element.get("style", "")):
+            return True
+        if element.tag.rsplit("}", 1)[-1] == "style":
+            if _MARKER_CSS.search("".join(element.itertext())):
+                return True
+    return False
+
+
+def _length_to_px(value):
+    match = _LENGTH.match(value or "")
+    if not match:
+        return None
+    unit = (match.group(2) or "px").lower()
+    number = float(match.group(1)) * _UNIT_TO_PX[unit]
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def svg_dimensions(root):
+    """Return the CSS-pixel dimensions or use a valid positive viewBox."""
+    width = _length_to_px(root.get("width"))
+    height = _length_to_px(root.get("height"))
+    if width is not None and height is not None:
+        return width, height
+    viewbox = re.split(r"[\s,]+", root.get("viewBox", "").strip())
+    if len(viewbox) != 4 or any(not re.fullmatch(_SVG_NUMBER, value) for value in viewbox):
+        return None
+    origin_x, origin_y, box_width, box_height = map(float, viewbox)
+    if not all(map(math.isfinite, (origin_x, origin_y, box_width, box_height))):
+        return None
+    if box_width <= 0 or box_height <= 0:
+        return None
+    return width or box_width, height or box_height
+
+
+def _browser_candidates():
+    """Local Chrome/Edge executables, in stable probe order, no network use."""
+    found, seen = [], set()
+
+    def add(name, path):
+        if path and path not in seen and os.path.isfile(path):
+            seen.add(path)
+            found.append((name, path))
+
+    for name in ("chromium", "chromium-browser", "google-chrome",
+                 "google-chrome-stable", "chrome", "msedge",
+                 "microsoft-edge", "microsoft-edge-stable"):
+        add(name, shutil.which(name))
+    locations = (
+        ("ProgramFiles", "Google/Chrome/Application/chrome.exe"),
+        ("ProgramFiles(x86)", "Google/Chrome/Application/chrome.exe"),
+        ("LOCALAPPDATA", "Google/Chrome/Application/chrome.exe"),
+        ("ProgramFiles", "Microsoft/Edge/Application/msedge.exe"),
+        ("ProgramFiles(x86)", "Microsoft/Edge/Application/msedge.exe"),
+        ("LOCALAPPDATA", "Microsoft/Edge/Application/msedge.exe"),
+    )
+    for env, relative in locations:
+        base = os.environ.get(env)
+        if base:
+            path = os.path.join(base, *relative.split("/"))
+            add(os.path.basename(path), path)
+    return found
+
+
 def discover_renderers():
     found = {}
     for name in ("rsvg-convert", "inkscape", "magick", "convert"):
@@ -766,13 +846,117 @@ def discover_renderers():
         p = shutil.which(name)
         if p:
             found[name] = p
+    for name, path in _browser_candidates():
+        found.setdefault(name, path)
     return found
+
+
+def _browser_render_pdf(svg_bytes, out_pdf, dimensions, info, timeout=30):
+    """Offline, CSP-wrapped data-URI SVG -> vector PDF through local Chrome/Edge.
+
+    Mirrors the local neutral browser probe: data URI only, no external
+    resources, isolated temporary profile, no shell, finite timeout and the
+    browser sandbox left enabled (no --no-sandbox).
+    """
+    width = max(1, int(round(dimensions[0])))
+    height = max(1, int(round(dimensions[1])))
+    payload = base64.b64encode(svg_bytes).decode("ascii")
+    html = (
+        '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        '<meta http-equiv="Content-Security-Policy" '
+        'content="default-src &#39;none&#39;; img-src data:; '
+        'style-src &#39;unsafe-inline&#39;">'
+        '<style>@page{size: %dpx %dpx; margin:0} '
+        'html,body{margin:0;padding:0}'
+        'img{display:block;width:%dpx;height:%dpx}</style></head><body>'
+        '<img src="data:image/svg+xml;base64,%s" alt=""></body></html>'
+    ) % (width, height, width, height, payload)
+    for name, exe in _browser_candidates():
+        work = tempfile.mkdtemp(prefix="drawkit_browser_")
+        try:
+            html_path = os.path.join(work, "preview.html")
+            with open(html_path, "w", encoding="utf-8") as handle:
+                handle.write(html)
+            pdf_path = os.path.join(work, "marker.pdf")
+            command = [
+                exe, "--headless=new", "--disable-gpu",
+                "--no-first-run", "--no-default-browser-check",
+                "--disable-background-networking", "--disable-sync",
+                "--disable-component-update", "--disable-default-apps",
+                "--disable-features=Translate,OptimizationHints,MediaRouter",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--user-data-dir=" + os.path.join(work, "profile"),
+                "--no-pdf-header-footer",
+                "--print-to-pdf=" + pdf_path,
+                Path(html_path).as_uri(),
+            ]
+            proc = subprocess.run(command, capture_output=True, timeout=timeout)
+            if proc.returncode == 0 and os.path.isfile(pdf_path) \
+                    and os.path.getsize(pdf_path) > 0:
+                shutil.copyfile(pdf_path, out_pdf)
+                info["notes"].append(
+                    "marker SVG rendered through local %s to a vector PDF "
+                    "(offline data URI, isolated profile, sandbox enabled)." % name)
+                return True
+            info["notes"].append("%s marker render failed (exit %s)."
+                                 % (name, proc.returncode))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            info["notes"].append("%s marker render failed: %s" % (name, error))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return False
+
+
+def _pdf_to_png(pdf_path, out_png, dimensions, dpi, info):
+    """Rasterize a browser-produced vector PDF at a size derived from SVG px."""
+    try:
+        import fitz
+        with fitz.open(pdf_path) as doc:
+            page = doc[0]
+            target_w = max(1, int(round(dimensions[0] * dpi / 96.0)))
+            target_h = max(1, int(round(dimensions[1] * dpi / 96.0)))
+            scale_x = target_w / page.rect.width if page.rect.width else 1.0
+            scale_y = target_h / page.rect.height if page.rect.height else 1.0
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(scale_x, scale_y),
+                                     alpha=False)
+            pixmap.save(out_png)
+        return True
+    except (OSError, ImportError, ValueError, RuntimeError) as error:
+        info["notes"].append("rasterizing the browser marker PDF failed: %s"
+                             % error)
+        return False
 
 
 def export_svg(svg_path, png_path=None, pdf_path=None, dpi=300):
     found = discover_renderers()
     info = {"renderers": list(found.keys()), "png": None, "pdf": None,
-            "status": "partial", "notes": []}
+            "status": "partial", "notes": [], "marker_svg": False,
+            "marker_partial": False, "marker_fidelity": {},
+            "marker_renderers": {}, "marker_notes": []}
+    try:
+        with open(svg_path, "rb") as handle:
+            svg_bytes = handle.read()
+        svg_root = ET.fromstring(svg_bytes)
+    except (OSError, ET.ParseError) as error:
+        svg_bytes, svg_root = b"", None
+        info["notes"].append("could not read SVG for renderer selection: %s"
+                             % error)
+    marker_svg = svg_root is not None and svg_has_markers(svg_root)
+    dimensions = svg_dimensions(svg_root) if marker_svg else None
+    info["marker_svg"] = marker_svg
+    if marker_svg:
+        info["marker_dimensions_px"] = (
+            [round(dimensions[0], 3), round(dimensions[1], 3)]
+            if dimensions else None)
+
+    def marker_note(message):
+        info["notes"].append(message)
+        info["marker_notes"].append(message)
+
+    def marker_preserved(fmt, renderer):
+        info["marker_fidelity"][fmt] = "preserved"
+        info["marker_renderers"][fmt] = renderer
+
     if not found:
         info["notes"].append("No SVG renderer discovered (cairosvg, rsvg-convert, "
                              "inkscape, magick, chromium). SVG written; preview absent.")
@@ -810,13 +994,69 @@ def export_svg(svg_path, png_path=None, pdf_path=None, dpi=300):
                 else:
                     with open(out, "wb") as output:
                         output.write(svg_doc.convert_to_pdf())
-            info["notes"].append("PyMuPDF fallback: inspect vector markers, text and clipping in the rendered preview.")
+            if marker_svg:
+                fmt = "png" if png else "pdf"
+                info["marker_fidelity"][fmt] = "partial"
+                info["marker_partial"] = True
+                marker_note(
+                    "%s: SVG marker-start/marker-mid/marker-end arrowheads may "
+                    "be dropped by the PyMuPDF fallback; the preview is retained "
+                    "but marker fidelity is NOT guaranteed (partial)."
+                    % fmt.upper())
+            else:
+                info["notes"].append("PyMuPDF fallback: inspect vector markers, text and clipping in the rendered preview.")
             return True
         except (OSError, ValueError, RuntimeError) as error:
             info["notes"].append("PyMuPDF render failed: " + str(error))
             return False
 
+    def browser_pdf(out):
+        if not dimensions:
+            marker_note("Browser marker fallback skipped for PDF: SVG width/"
+                        "height could not be validated (default CSS px).")
+            return False
+        if _browser_render_pdf(svg_bytes, out, dimensions, info):
+            marker_preserved("pdf", "browser-vector-pdf")
+            return True
+        return False
+
+    def browser_png(out):
+        if not dimensions:
+            marker_note("Browser marker fallback skipped for PNG: SVG width/"
+                        "height could not be validated (default CSS px).")
+            return False
+        work = tempfile.mkdtemp(prefix="drawkit_browser_png_")
+        try:
+            pdf_path = os.path.join(work, "marker.pdf")
+            if not _browser_render_pdf(svg_bytes, pdf_path, dimensions, info):
+                return False
+            if _pdf_to_png(pdf_path, out, dimensions, dpi, info):
+                marker_preserved("png", "browser-vector-pdf+fitz-raster")
+                return True
+            return False
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     def to_png(out):
+        if marker_svg:
+            # Capable marker-aware renderers keep their existing order.
+            if "cairosvg" in found and cairo(out, "png"):
+                marker_preserved("png", "cairosvg")
+                return True
+            if "rsvg-convert" in found and run(["rsvg-convert", "-d", str(dpi),
+                                                "-p", str(dpi), "-o", out,
+                                                svg_path]):
+                marker_preserved("png", "rsvg-convert")
+                return True
+            if "inkscape" in found and run(["inkscape", svg_path,
+                                            "--export-type=png",
+                                            "--export-dpi=%d" % dpi,
+                                            "--export-filename=" + out]):
+                marker_preserved("png", "inkscape")
+                return True
+            if browser_png(out):
+                return True
+            return mupdf(out, True)
         if "cairosvg" in found and cairo(out, "png"):
             return True
         if "rsvg-convert" in found and run(["rsvg-convert", "-d", str(dpi), "-p",
@@ -836,6 +1076,22 @@ def export_svg(svg_path, png_path=None, pdf_path=None, dpi=300):
         return mupdf(out, True)
 
     def to_pdf(out):
+        if marker_svg:
+            if "cairosvg" in found and cairo(out, "pdf"):
+                marker_preserved("pdf", "cairosvg")
+                return True
+            if "rsvg-convert" in found and run(["rsvg-convert", "-f", "pdf",
+                                                "-o", out, svg_path]):
+                marker_preserved("pdf", "rsvg-convert")
+                return True
+            if "inkscape" in found and run(["inkscape", svg_path,
+                                            "--export-type=pdf",
+                                            "--export-filename=" + out]):
+                marker_preserved("pdf", "inkscape")
+                return True
+            if browser_pdf(out):
+                return True
+            return mupdf(out, False)
         if "cairosvg" in found and cairo(out, "pdf"):
             return True
         if "rsvg-convert" in found and run(["rsvg-convert", "-f", "pdf", "-o", out,
@@ -856,6 +1112,8 @@ def export_svg(svg_path, png_path=None, pdf_path=None, dpi=300):
             info["notes"].append("PDF export failed with all discovered renderers.")
     info["status"] = "ok" if ((not png_path or info["png"]) and
                               (not pdf_path or info["pdf"])) else "partial"
+    if info["marker_partial"]:
+        info["status"] = "partial"
     return info
 
 
@@ -892,6 +1150,7 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res["change_record"] = values.get("change_record", [])
     res["validation"] = validation or {}
     res["artifacts"] = values.get("artifacts", {})
+    res["export_diagnostics"] = values.get("export_diagnostics", {})
     res["partial_notes"] = notes or []
     res["contract_keys_present"] = sorted(contract.keys())
     missing = [key for key in contract if res[key] is None]
@@ -949,11 +1208,18 @@ def cmd_render(a):
     if a.pdf and not exports.get("pdf"):
         status = "partial" if status == "ok" else status
         notes.append("PDF preview missing")
+    if exports.get("marker_partial"):
+        status = "partial" if status == "ok" else status
+        for message in exports.get("marker_notes") or []:
+            if message not in notes:
+                notes.append(message)
     if a.case and a.result:
         values = {"editable_source": a.svg, "export_svg": a.svg,
                   "export_png": artifacts.get("export_png"),
                   "export_pdf": artifacts.get("export_pdf"),
-                  "artifacts": artifacts, "summary": a.summary or "",
+                  "artifacts": artifacts,
+                  "export_diagnostics": exports,
+                  "summary": a.summary or "",
                   "sources": spec.get("sources", []),
                   "uncertainty": spec.get("uncertainty", []),
                   "change_record": [{"action": "render", "tool": "drawkit.py",

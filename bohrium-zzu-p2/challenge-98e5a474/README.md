@@ -26,7 +26,8 @@ references/CHECKLIST.md      topic review checklist
   only** - no pip install required.
 - Raster/PDF export: none is required to produce the editable SVG. At runtime
   the tool **discovers** any of: `cairosvg` (Python module), `rsvg-convert`,
-  `inkscape`, ImageMagick `magick`, headless `chromium`/`google-chrome`.
+  `inkscape`, ImageMagick `magick`, headless `chromium`/`google-chrome`, and
+  local Chrome/Edge (Windows `chrome.exe` / `msedge.exe`).
   - Debian/Ubuntu: `apt-get install librsvg2-bin` (rsvg-convert) or
     `apt-get install inkscape`; or `pip install cairosvg`.
   - Verify: `py -3 -c "import drawkit,json;print(json.dumps(drawkit.discover_renderers()))"`
@@ -69,6 +70,28 @@ When a fallback renderer (e.g. PyMuPDF) is used, some SVG marker/arrowhead
 features can render differently: inspect each rendered arrow in the PNG/PDF
 against the editable SVG before treating the preview as complete.
 
+### SVG marker fidelity (externally supplied SVGs)
+
+An externally supplied SVG that uses standard `marker-start` / `marker-mid` /
+`marker-end` arrowheads (as attributes or in a `style`) is rendered through a
+marker-capable renderer first, in the existing order: CairoSVG, then
+`rsvg-convert`, then Inkscape. The original SVG is read only and never rewritten.
+
+If none of those is available, the tool optionally renders the marker-bearing
+SVG through a locally discovered Chrome/Edge to a **vector PDF**, then
+rasterizes that PDF with PyMuPDF. The browser pass follows the offline probe
+conventions: a CSP-wrapped `data:` SVG, an isolated temporary browser profile,
+no shell, a finite timeout, and the browser sandbox left enabled. The page size
+comes from the validated SVG `width`/`height` (default CSS px, falling back to a
+positive `viewBox`); a PNG is emitted at `width * dpi / 96` pixels so real colors
+and selectable text survive.
+
+If no marker-capable renderer and no browser can run, the last-resort PyMuPDF
+preview is **retained** but the export is reported `partial`. Explicit,
+per-format marker-fidelity notes (`png` / `pdf`) are propagated through
+`export_diagnostics` and `partial_notes` all the way to `result.json`. Non-marker
+SVGs keep the previous renderer order and status behavior unchanged.
+
 ## Example (explicitly a SYNTHETIC demo)
 
 ```bash
@@ -96,6 +119,9 @@ contract keys.
 - Crossings are not globally minimised.
 - PDF export depends on a discovered renderer; if none exists the SVG is still
   valid and the run is reported `partial`.
+- Fallback rendering of marker-bearing SVG may not preserve arrowheads. When
+  only PyMuPDF is available, previews are kept but marked `partial` with
+  per-format marker notes rather than being reported as a clean success.
 - Does not read PDF content layers or OCR; use whatever text/source the case
   provides.
 

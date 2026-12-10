@@ -153,6 +153,11 @@ def main(argv=None):
                          % len(edit_rep["broken"]))
         if not args.no_preview:
             exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
+            if exports.get("marker_partial"):
+                status = "partial" if status == "ok" else status
+                for message in exports.get("marker_notes") or []:
+                    if message not in notes:
+                        notes.append(message)
     else:
         spec, origin = discover_spec(args.input, args.spec)
         if spec:
@@ -181,6 +186,11 @@ def main(argv=None):
                 if (not exports.get("png")) or (not exports.get("pdf")):
                     status = "partial" if status == "ok" else status
                     notes.append("preview/PDF missing; see exports.notes")
+                if exports.get("marker_partial"):
+                    status = "partial" if status == "ok" else status
+                    for message in exports.get("marker_notes") or []:
+                        if message not in notes:
+                            notes.append(message)
             change.append({"action": "render", "spec_origin": origin,
                            "tool": "drawkit.py", "version": drawkit.VERSION})
         else:
@@ -207,6 +217,7 @@ def main(argv=None):
               "export_png": artifacts.get("export_png"),
               "export_pdf": artifacts.get("export_pdf"),
               "artifacts": artifacts,
+              "export_diagnostics": exports,
               "summary": args.summary or (
                   "Built from a validated graph spec" if rep.get("ok")
                   else "No valid spec / partial build"),
