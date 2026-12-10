@@ -17,8 +17,13 @@ PowerPoint layouts. See [SKILL.md](SKILL.md) for the Agent workflow and
   output keys to `deck`/`pdf`/`evidence`/`file`; a relative value resolves against
   the `result.json` directory, deck/pdf/evidence must be the audited file or a
   byte-identical copy, and any mismatch becomes a partial result with diagnostics
-  while the actual PPTX/PDF stay recorded in `verification`. It writes case fields
-  and a check report, including partial outcomes.
+  while the actual PPTX/PDF stay recorded in `verification`. When the plan names
+  `master_index`/`layout_index` for a page, it also resolves the slide's real
+  layout and master inside the built deck and reports the page, expected and actual
+  indices on a mismatch; plans without indices are unchanged. A literal artifact
+  filename declared in `output_contract` must survive as the resolved filename,
+  even for an aliased field, while descriptive schemas are exempt. It writes case
+  fields and a check report, including partial outcomes.
 
 Python 3 with python-pptx is required. PyMuPDF supports source PDF evidence,
 figure crops and preview analysis; the preview auditor can use Poppler

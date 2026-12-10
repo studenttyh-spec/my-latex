@@ -5,6 +5,14 @@ real key is which artifact.  Roles ``deck``, ``pdf`` and ``evidence`` must resol
 under the result directory and match the audited file byte-for-byte; ``file`` only
 has to exist.  Other plain filenames are existence-checked, and any named field
 that points elsewhere is reported as a partial result instead of a verified one.
+
+A plan that names ``master_index``/``layout_index`` per page is enforced against
+the real slide->layout->master identity inside the built deck, so a slide that
+landed on the wrong layout is caught even when its text, notes and render are
+identical; plans that omit the indices stay compatible.  When ``output_contract``
+declares a literal artifact filename (the ``plain_filename`` form), the resolved
+file must keep that name even for an aliased ``--artifact-field`` value, while
+descriptive schemas are exempt.
 """
 import argparse
 import hashlib
@@ -99,6 +107,27 @@ def check_artifact(name, value, role, output_dir, audited):
     return None
 
 
+def filename_issue(name, value, contract, output_dir):
+    """Flag a resolved artifact whose name differs from a literal contract value.
+
+    Only a contract value that already passes :func:`plain_filename` names a
+    literal output filename; descriptive schemas are left alone.  The check also
+    applies to an aliased ``--artifact-field`` value, whose bytes may match the
+    audited file while its filename does not.
+    """
+    literal = contract.get(name)
+    if not plain_filename(literal) or not isinstance(value, str) or not value.strip():
+        return None
+    resolved = inside_output(value.strip(), output_dir)
+    if resolved is None:
+        return None
+    literal = literal.strip()
+    if resolved.name.casefold() != literal.casefold():
+        return {"check": "artifact_filename_mismatch", "field": name,
+                "expected": literal, "actual": resolved.name}
+    return None
+
+
 def artifact_checks(result, contract, roles, output_dir, audited):
     """Audit explicitly named fields and unambiguous bare output filenames."""
     issues = []
@@ -109,6 +138,8 @@ def artifact_checks(result, contract, roles, output_dir, audited):
             issues.append({"check": "artifact_field_unknown", "field": name, "role": role})
             continue
         issue = check_artifact(name, value, role, output_dir, audited)
+        if issue is None:
+            issue = filename_issue(name, value, contract, output_dir)
         if issue:
             issues.append(issue)
     for name, value in result.items():
@@ -120,6 +151,10 @@ def artifact_checks(result, contract, roles, output_dir, audited):
         resolved = inside_output(value.strip(), output_dir)
         if resolved is None or not resolved.is_file():
             issues.append({"check": "artifact_missing", "field": name, "value": value})
+            continue
+        issue = filename_issue(name, value, contract, output_dir)
+        if issue:
+            issues.append(issue)
     return issues
 
 
@@ -196,6 +231,22 @@ def protected_pictures(presentation, figures):
     return problems
 
 
+def layout_identity(presentation, slide):
+    """Actual ``(master_index, layout_index, name)`` of a slide's assigned layout.
+
+    The indices are into the built deck's own master/layout structure, so a slide
+    that landed on another layout is detectable even when its text, notes and
+    rendered page are identical.  Returns ``None`` only if the assignment cannot
+    be located, which the caller reports separately.
+    """
+    layout = slide.slide_layout
+    for master_index, master in enumerate(presentation.slide_masters):
+        for layout_index, candidate in enumerate(master.slide_layouts):
+            if candidate._element is layout._element:
+                return master_index, layout_index, layout.name
+    return None
+
+
 def evaluate(case, plan, evidence, deck_path, preview, source_root, supplied,
              evidence_path=None, output_dir=None, artifact_roles=None, figures=None):
     issues = []
@@ -226,6 +277,22 @@ def evaluate(case, plan, evidence, deck_path, preview, source_root, supplied,
                 if normalized(value) not in actual_notes:
                     issues.append({"check": "planned_notes_missing", "page": i})
                     break
+            expected_master = pages[i - 1].get("master_index")
+            expected_layout = pages[i - 1].get("layout_index")
+            if expected_master is not None and expected_layout is not None:
+                identity = layout_identity(deck, slide)
+                if identity is None:
+                    issues.append({"check": "slide_layout_unresolved", "page": i})
+                elif (identity[0], identity[1]) != (expected_master, expected_layout):
+                    issues.append({
+                        "check": "slide_layout_mismatch",
+                        "page": i,
+                        "expected": {"master_index": expected_master,
+                                     "layout_index": expected_layout},
+                        "actual": {"master_index": identity[0],
+                                   "layout_index": identity[1],
+                                   "layout": identity[2]},
+                    })
         evidence_check = verify_evidence(evidence, deck_path, source_root)
         if not evidence_check["ok"]:
             issues.append({"check": "source_evidence_failed", "detail": evidence_check["problems"]})
