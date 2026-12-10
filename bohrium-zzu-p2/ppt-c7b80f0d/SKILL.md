@@ -40,15 +40,19 @@ python3 "$SKILL_DIR/scripts/ppt_evidence.py" --evidence /app/output/evidence_map
   --deck /app/output/deck.pptx --source-root /input
 ```
 
-Render the exact final PPTX using the provided office renderer. Read each rendered page for clipping, missing figures, contrast, text order, font substitution and scientific fidelity. If only PNG is requested, keep an internal PDF in `/app/work` for the text check. For figures traced with the crop helper, add the final slide number (`slide`) and native image shape ID (`shape_id`) to each provenance record; pass an array with `--figures` to check the images retained in the deck.
+Render the exact final PPTX using the provided office renderer. Read each rendered page for clipping, missing figures, contrast, text order, font substitution and scientific fidelity. If only PNG is requested, render an internal PDF under `/app/work` (outside the output directory) for the text check, pass it as `--preview`, and do not add a dummy PDF field to `output_contract`. For figures traced with the crop helper, add the final slide number (`slide`) and native image shape ID (`shape_id`) to each provenance record; pass an array with `--figures` to check the images retained in the deck.
 
-Map the original case keys to actual values in `/app/work/contract_values.json`. Include the evidence, sources, uncertainty and change record when requested. Resolve each required filename and field explicitly. Audit the produced deliverables and write the result:
+Map the original case keys to actual values in `/app/work/contract_values.json`. Include the evidence, sources, uncertainty and change record when requested. Resolve each required filename and field explicitly.
+
+Case field names are arbitrary, so declare which real key is which artifact with a repeatable `--artifact-field FIELD=ROLE`. Roles are `deck`, `pdf`, `evidence` (each must be the audited file or a byte-identical copy) and `file` (any existing output). A relative value is resolved against the `result.json` directory, and every mapped path must exist inside the output directory. Explicit filenames declared by the case get a safe existence check. A named field that points away from the audited deliverable is reported as a partial result with diagnostics, while `verification` keeps the actual PPTX/PDF fingerprints. Use the actual PDF path for `--preview`. The example delivers a PDF. Use the case's real field names.
 
 ```sh
 python3 "$SKILL_DIR/scripts/audit_delivery.py" --case /input/case.json \
   --plan /app/work/plan.json --evidence /app/output/evidence_map.json \
   --deck /app/output/deck.pptx --preview /app/output/deck.pdf --source-root /input \
-  --contract-values /app/work/contract_values.json --output /app/output/result.json
+  --contract-values /app/work/contract_values.json \
+  --artifact-field editable_file=deck --artifact-field preview_pdf=pdf \
+  --output /app/output/result.json
 ```
 
 Repair missing evidence, unsupported claims, wrong layout slots or absent output first; rebuild and render the new deck. Preserve partial files and describe the exact limit if dependencies or source material prevent completion. Use the elapsed-time and tool budget from the actual case.

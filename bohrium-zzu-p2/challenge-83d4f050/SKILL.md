@@ -51,7 +51,10 @@ writing.
 7. **Inspect the real PNG/PDF**: interaction glyphs match types, no reversed
    arrow, compartments correct, legend matches, no clipped label.
 8. **Selective edit** if a source SVG must be preserved (`inspect` -> edits JSON
-   -> `edit`).
+   -> `edit`). Ids match the exact `id` attribute only (`data-id="x"` is not
+   `id="x"`); `attrs` changes the exact attribute only (`fill`, not `data-fill`).
+   A duplicated id is ambiguous and is reported unapplied (`partial`) with the
+   target unchanged; the edit report lists applied/missing per edit.
 
 ## Spec schema (portable helper format)
 

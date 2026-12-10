@@ -1,4 +1,11 @@
-"""Verify the finished deck, rendered preview, original anchors and case delivery."""
+"""Verify the finished deck, rendered preview, original anchors and case delivery.
+
+Case output keys are arbitrary, so ``--artifact-field FIELD=ROLE`` declares which
+real key is which artifact.  Roles ``deck``, ``pdf`` and ``evidence`` must resolve
+under the result directory and match the audited file byte-for-byte; ``file`` only
+has to exist.  Other plain filenames are existence-checked, and any named field
+that points elsewhere is reported as a partial result instead of a verified one.
+"""
 import argparse
 import hashlib
 import json
@@ -10,7 +17,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
-from ppt_evidence import verify_evidence
+from ppt_evidence import _shape_texts, verify_evidence
 from ppt_kit import check_plan
 
 
@@ -21,12 +28,7 @@ def normalized(text):
 
 def slide_text(slide):
     for shape in slide.shapes:
-        if shape.has_text_frame:
-            yield shape.text
-        if shape.has_table:
-            for row in shape.table.rows:
-                for cell in row.cells:
-                    yield cell.text
+        yield from _shape_texts(shape)
 
 
 def strings(value):
@@ -42,12 +44,94 @@ def fingerprint(path):
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+ARTIFACT_ROLES = ("deck", "pdf", "evidence", "file")
+AUTOMATIC_SUFFIXES = frozenset({
+    ".pptx", ".ppt", ".potx", ".pdf", ".png", ".jpg", ".jpeg", ".svg",
+    ".docx", ".xlsx", ".json",
+})
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def inside_output(value, output_dir):
+    """Resolve a case-supplied filename under the result.json directory."""
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(output_dir) / path
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(Path(output_dir).resolve())
+    except (OSError, ValueError):
+        return None
+    return resolved
+
+
+def plain_filename(value):
+    """A bare output filename that is safe to existence-check automatically."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    text = value.strip()
+    if "/" in text or "\\" in text or any(char.isspace() for char in text):
+        return False
+    return Path(text).suffix.casefold() in AUTOMATIC_SUFFIXES
+
+
+def check_artifact(name, value, role, output_dir, audited):
+    """One diagnostic for a named output field, or None when acceptable."""
+    if not isinstance(value, str) or not value.strip():
+        return {"check": "invalid_artifact_value", "field": name, "role": role,
+                "value": value}
+    resolved = inside_output(value.strip(), output_dir)
+    if resolved is None:
+        return {"check": "artifact_outside_output", "field": name, "role": role,
+                "value": value, "output": str(output_dir)}
+    if not resolved.is_file():
+        return {"check": "artifact_missing", "field": name, "role": role,
+                "value": value, "path": str(resolved)}
+    expected = audited.get(role)
+    if role != "file" and expected is not None:
+        expected = Path(expected)
+        if expected.is_file() and digest(resolved) != digest(expected):
+            return {"check": "artifact_content_mismatch", "field": name, "role": role,
+                    "value": value, "path": str(resolved), "audited": str(expected)}
+    return None
+
+
+def artifact_checks(result, contract, roles, output_dir, audited):
+    """Audit explicitly named fields and unambiguous bare output filenames."""
+    issues = []
+    for name, role in roles.items():
+        if name in result:
+            value = result[name]
+        else:
+            issues.append({"check": "artifact_field_unknown", "field": name, "role": role})
+            continue
+        issue = check_artifact(name, value, role, output_dir, audited)
+        if issue:
+            issues.append(issue)
+    for name, value in result.items():
+        if name in roles or not plain_filename(contract.get(name)):
+            continue
+        if not isinstance(value, str) or not value.strip():
+            issues.append({"check": "invalid_artifact_value", "field": name, "value": value})
+            continue
+        resolved = inside_output(value.strip(), output_dir)
+        if resolved is None or not resolved.is_file():
+            issues.append({"check": "artifact_missing", "field": name, "value": value})
+    return issues
+
+
 def compare_rendered_text(text, n, expected):
     visible = normalized(text)
+    # A renderer can wrap after either a literal or a discretionary hyphen.
+    literal_hyphen = normalized(re.sub(r"(?<=\w)-\s*\n\s*(?=\w)", "-", text))
     if not visible or "\ufffd" in visible:
         yield {"check": "rendered_text_unreadable", "page": n}
     for value in expected:
-        if normalized(value) not in visible:
+        expected_value = normalized(value)
+        if expected_value not in visible and expected_value not in literal_hyphen:
             yield {"check": "planned_text_not_rendered", "page": n, "text": value}
 
 
@@ -112,7 +196,8 @@ def protected_pictures(presentation, figures):
     return problems
 
 
-def evaluate(case, plan, evidence, deck_path, preview, source_root, supplied, figures=None):
+def evaluate(case, plan, evidence, deck_path, preview, source_root, supplied,
+             evidence_path=None, output_dir=None, artifact_roles=None, figures=None):
     issues = []
     case_id = case.get("case_id")
     if not case_id:
@@ -169,6 +254,12 @@ def evaluate(case, plan, evidence, deck_path, preview, source_root, supplied, fi
         result["change_record"] = [
             {"action": "verified planned text, notes, preview and source anchors"}
         ]
+    # Verify that case-named outputs really are the audited deliverables.  The
+    # actual PPTX/PDF stay recorded in ``verification`` even when a named field
+    # points elsewhere, and such a field is reported as a partial result.
+    audited = {"deck": deck_path, "pdf": preview, "evidence": evidence_path}
+    issues.extend(artifact_checks(result, contract, artifact_roles or {},
+                                  output_dir or Path(deck_path).parent, audited))
     unresolved = []
     for name, value in result.items():
         if name in {"case_id", "status"}:
@@ -209,18 +300,39 @@ def write_atomic(path, result):
             part.unlink(missing_ok=True)
 
 
+def parse_artifact_fields(items):
+    """Turn repeated ``FIELD=ROLE`` options into a ``{field: role}`` map."""
+    roles = {}
+    for item in items:
+        field, separator, role = item.partition("=")
+        field, role = field.strip(), role.strip()
+        if not separator or not field or role not in ARTIFACT_ROLES:
+            raise ValueError(
+                "artifact field must be FIELD=ROLE with role in %s, got %r"
+                % ("/".join(ARTIFACT_ROLES), item))
+        roles[field] = role
+    return roles
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("case", "plan", "evidence", "deck", "preview", "output"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--source-root", type=Path, default=Path("/input"))
     parser.add_argument("--contract-values", required=True, type=Path)
+    parser.add_argument("--artifact-field", action="append", default=[],
+                        metavar="FIELD=ROLE",
+                        help="map a real case output key to deck, pdf, evidence or file"
+                             " (repeatable)")
     parser.add_argument("--figures", type=Path)
     args = parser.parse_args()
     try:
+        artifact_roles = parse_artifact_fields(args.artifact_field)
         result = evaluate(load(args.case), load(args.plan), load(args.evidence),
                           args.deck, args.preview, args.source_root,
-                          load(args.contract_values), load(args.figures) if args.figures else None)
+                          load(args.contract_values), evidence_path=args.evidence,
+                          output_dir=args.output.parent, artifact_roles=artifact_roles,
+                          figures=load(args.figures) if args.figures else None)
         write_atomic(args.output, result)
     except (OSError, ValueError, TypeError) as error:
         parser.exit(2, f"Delivery input error: {error}\n")

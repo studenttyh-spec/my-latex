@@ -83,3 +83,5 @@ records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
 | `W_LEGEND_MISSING` | add relation to `legend` |
 | `status: partial`, no preview | install a renderer; see `exports.notes` |
 | edit id missing | `drawkit.py inspect <svg>` |
+| edit id duplicated (`ambiguous duplicate id`) | make ids unique; target left unchanged |
+| edit changed the wrong element | ids/attrs match exact names only, never `data-*` substrings |

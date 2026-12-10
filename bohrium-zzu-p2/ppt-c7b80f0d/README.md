@@ -13,7 +13,12 @@ PowerPoint layouts. See [SKILL.md](SKILL.md) for the Agent workflow and
 - `scripts/crop_figure.py` fingerprints a visually inspected crop from a real
   paper page and a confirmed caption.
 - `scripts/audit_delivery.py` compares plan, editable slides, evidence and the real
-  PDF preview. It writes case fields and a check report, including partial outcomes.
+  PDF preview. A repeatable `--artifact-field FIELD=ROLE` maps arbitrary case
+  output keys to `deck`/`pdf`/`evidence`/`file`; a relative value resolves against
+  the `result.json` directory, deck/pdf/evidence must be the audited file or a
+  byte-identical copy, and any mismatch becomes a partial result with diagnostics
+  while the actual PPTX/PDF stay recorded in `verification`. It writes case fields
+  and a check report, including partial outcomes.
 
 Python 3 with python-pptx is required. PyMuPDF supports source PDF evidence,
 figure crops and preview analysis; the preview auditor can use Poppler
