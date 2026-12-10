@@ -73,4 +73,12 @@ Use `scripts/inventory.py diff SOURCE.pptx OUT.pptx --template TARGET.pptx`.
 The comparison reports placed images by content hash, nested grouping paths,
 editable chart treatment, tables, notes and numeric changes. Verify assignment
 of master, layout and target dimensions separately from preservation of source
-content. Reordered slides and intentional crop changes need case-specific review.
+content. Assignment is checked along the real slide -> layout -> slide-master ->
+active-theme chain using canonical OOXML content (package-scoped relationship
+ids resolved), so a different master colour palette fails even when names and
+placeholder geometry match, while notes-only themes are ignored so adding native
+notes still matches the assigned template. A chart whose cached chart XML is
+unchanged but whose embedded editable workbook changed is reported as
+`changed_embedded_workbook`; charts without an embedded workbook are still
+compared by their chart XML alone. Reordered slides and intentional crop changes
+need case-specific review.

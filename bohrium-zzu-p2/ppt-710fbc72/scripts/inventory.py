@@ -11,9 +11,12 @@ ppt_kit/native_deck helpers; it does not rebuild decks and does not copy them.
 
 It deliberately distinguishes two very different things:
 
-  TEMPLATE PROPERTIES  theme fonts, slide size, masters/layouts/placeholders.
-                       A destination that uses the assigned template *should*
-                       differ here; that is a legitimate template change.
+  TEMPLATE PROPERTIES  theme fonts/colours, slide size, masters/layouts/
+                       placeholders, and the slide -> layout -> master ->
+                       active theme chain. A destination that uses the assigned
+                       template *should* differ here from the source; that is a
+                       legitimate template change. Compared against the assigned
+                       template by canonical content, not by part-name position.
 
   SOURCE PRESERVATION  the assets and semantic data the source carries:
                        pictures (byte hash + original crop, including pictures
@@ -27,6 +30,14 @@ Confirmed detection targets
     while its bytes were replaced -> reported as "replaced_same_path".
   * Pictures nested inside groups -> every object records its slide/shape chain
     and a group depth, so a grouped image is never missed.
+  * Assignment is verified along the real slide -> slide-layout -> slide-master
+    -> active-theme chain, comparing canonical OOXML content (package-scoped
+    relationship ids resolved), so a different master colour palette is caught
+    even when names, sizes and placeholder geometry match. Notes-only themes
+    (reachable only from the notes master) are ignored on purpose.
+  * A chart whose cached chart XML is byte-identical but whose referenced
+    editable embedded workbook changed -> reported as
+    "changed_embedded_workbook", not as "retained".
 
 Honest limits
 -------------
@@ -56,6 +67,12 @@ from pptx.shapes.group import GroupShape
 
 EMU_PER_IN = 914400
 CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+THEME_RELTYPE = REL_NS + "/theme"
+SLIDE_MASTER_RELTYPE = REL_NS + "/slideMaster"
+PACKAGE_RELTYPE = REL_NS + "/package"
+SML_SHEET_CT = ("application/vnd.openxmlformats-officedocument"
+                ".spreadsheetml.sheet")
 
 # Numbers that matter for scientific claims: integers, decimals, percents,
 # thousands separators and scientific notation.
@@ -120,6 +137,108 @@ def theme_fonts_from_zip(path):
             out[name] = {"major": major.group(1) if major else None,
                          "minor": minor.group(1) if minor else None}
     return out
+
+
+def _theme_fonts_from_blob(blob):
+    """Major/minor latin typefaces from one theme part's XML bytes."""
+    xml = blob.decode("utf-8", "replace")
+    major = re.search(r'<a:majorFont>.*?<a:latin[^>]*typeface="([^"]*)"', xml, re.S)
+    minor = re.search(r'<a:minorFont>.*?<a:latin[^>]*typeface="([^"]*)"', xml, re.S)
+    return {"major": major.group(1) if major else None,
+            "minor": minor.group(1) if minor else None}
+
+
+# --------------------------------------------------------------------------- #
+# canonical OOXML comparison (assigned chain: slide -> layout -> master -> theme)
+# --------------------------------------------------------------------------- #
+def _related_part(part, reltype):
+    """Resolve a package-scoped relationship id to its internal target part.
+
+    Part names and r:ids are package-scoped, so the actual slide->layout->
+    slide-master->theme chain is walked through relationships instead of by
+    matching part-name strings across packages.
+    """
+    if part is None:
+        return None
+    try:
+        rels = list(part.rels.values())
+    except Exception:
+        return None
+    for rel in rels:
+        try:
+            if rel.reltype == reltype and not rel.is_external:
+                return rel.target_part
+        except Exception:
+            continue
+    return None
+
+
+def _resolve_rel_ids(root, part):
+    """Replace package-scoped references with relation and asset identity."""
+    try:
+        rels = part.rels
+    except Exception:
+        rels = None
+    prefix = "{%s}" % REL_NS
+    for el in root.iter():
+        for key in list(el.attrib):
+            if not key.startswith(prefix):
+                continue
+            value = el.attrib[key]
+            token = value
+            if rels is not None:
+                try:
+                    rel = rels.get(value)
+                except Exception:
+                    rel = None
+                if rel is not None:
+                    if getattr(rel, "is_external", False):
+                        token = "external:%s" % (getattr(rel, "target_ref", "") or "")
+                    else:
+                        target = rel.target_part
+                        # The slide chain checks structural parts separately.
+                        # Hash resource bytes such as a master logo or background.
+                        token = rel.reltype
+                        if not rel.reltype.endswith(("/slideLayout", "/slideMaster")):
+                            token += ":" + sha256_bytes(target.blob)
+            el.attrib[key] = token
+
+
+def _canonicalize_element(el):
+    """Deterministic attribute order and pretty-print whitespace removal.
+
+    Only whitespace that contains a line break is treated as insignificant
+    formatting; a meaningful single space in a text node is preserved.
+    """
+    if el.attrib:
+        items = sorted(el.attrib.items())
+        el.attrib.clear()
+        el.attrib.update(items)
+    if (el.text is not None and not el.text.strip()
+            and ("\n" in el.text or "\r" in el.text)):
+        el.text = None
+    if (el.tail is not None and not el.tail.strip()
+            and ("\n" in el.tail or "\r" in el.tail)):
+        el.tail = None
+    for child in el:
+        _canonicalize_element(child)
+
+
+def _xml_part_sha256(part):
+    """Canonical content hash of an XML part with relationships resolved."""
+    if part is None:
+        return None
+    try:
+        blob = part.blob
+    except Exception:
+        return None
+    try:
+        root = ET.fromstring(blob)
+    except ET.ParseError:
+        return sha256_bytes(blob)
+    _resolve_rel_ids(root, part)
+    _canonicalize_element(root)
+    return sha256_bytes(ET.tostring(root, encoding="utf-8"))
 
 
 def media_from_zip(path):
@@ -248,6 +367,39 @@ def _chart_part_name(chart, slide, shape):
     return None
 
 
+def _chart_workbook_info(chart):
+    """Locate the chart's embedded editable workbook, if it has one.
+
+    Charts backed only by cached values (no embedded .xlsx) return (None, None)
+    and are still handled: they are compared by their chart XML alone.
+    """
+    try:
+        chart_part = chart.part
+    except Exception:
+        return None, None
+    try:
+        rels = list(chart_part.rels.values())
+    except Exception:
+        rels = []
+    for rel in rels:
+        try:
+            if rel.is_external:
+                continue
+            reltype = getattr(rel, "reltype", "") or ""
+            target = rel.target_part
+            content_type = getattr(target, "content_type", "") or ""
+        except Exception:
+            continue
+        if content_type == SML_SHEET_CT or reltype == PACKAGE_RELTYPE:
+            try:
+                blob = target.blob
+            except Exception:
+                blob = None
+            return (str(target.partname),
+                    sha256_bytes(blob) if blob is not None else None)
+    return None, None
+
+
 def _chart_info(chart, slide, shape):
     part = _chart_part_name(chart, slide, shape)
     xml_bytes = None
@@ -265,6 +417,7 @@ def _chart_info(chart, slide, shape):
     except Exception:
         chart_type = None
     series = _parse_chart_series(xml_bytes)
+    workbook_part, workbook_sha = _chart_workbook_info(chart)
     return {
         "part": part,
         "shape_id": shape.shape_id,
@@ -272,6 +425,8 @@ def _chart_info(chart, slide, shape):
         "xml_sha256": sha256_bytes(xml_bytes),
         "series_count": len(series),
         "series": series,
+        "workbook_part": workbook_part,
+        "workbook_sha256": workbook_sha,
     }
 
 
@@ -377,6 +532,15 @@ def inspect(path):
 
     masters = []
     for mi, master in enumerate(prs.slide_masters):
+        master_part = master.part
+        theme_part = _related_part(master_part, THEME_RELTYPE)
+        theme_sha = _xml_part_sha256(theme_part)
+        theme_fonts = None
+        if theme_part is not None:
+            try:
+                theme_fonts = _theme_fonts_from_blob(theme_part.blob)
+            except Exception:
+                theme_fonts = None
         layouts = []
         for li, layout in enumerate(master.slide_layouts):
             placeholders = []
@@ -388,8 +552,31 @@ def inspect(path):
                     "has_size": bool(box["width"] and box["height"]),
                     "box_emu": box,
                 })
-            layouts.append({"index": li, "name": layout.name, "placeholders": placeholders})
-        masters.append({"index": mi, "layout_count": len(layouts), "layouts": layouts})
+            layouts.append({"index": li, "name": layout.name,
+                            "placeholders": placeholders,
+                            "part": str(layout.part.partname),
+                            "content_sha256": _xml_part_sha256(layout.part)})
+        masters.append({
+            "index": mi,
+            "layout_count": len(layouts),
+            "part": str(master_part.partname),
+            "content_sha256": _xml_part_sha256(master_part),
+            "theme": {
+                "part": str(theme_part.partname) if theme_part is not None else None,
+                "content_sha256": theme_sha,
+                "fonts": theme_fonts,
+            },
+            "layouts": layouts,
+        })
+
+    # Active theme fonts only: any theme reachable from a slide master. A
+    # notes-only theme (referenced by the notes master, not a slide master) is
+    # deliberately excluded so adding native notes cannot look like a mismatch.
+    active_theme_fonts = []
+    for master in masters:
+        fonts = (master.get("theme") or {}).get("fonts")
+        if fonts is not None and fonts not in active_theme_fonts:
+            active_theme_fonts.append(fonts)
 
     slides = []
     media_uses = {}
@@ -400,6 +587,18 @@ def inspect(path):
             layout_part = str(layout.part.partname)
         except Exception:
             layout_part = None
+        # Real assignment chain: slide -> layout -> slide-master -> active theme.
+        layout_master_part = _related_part(layout.part, SLIDE_MASTER_RELTYPE)
+        if layout_master_part is None:
+            try:
+                layout_master_part = layout.slide_master.part
+            except Exception:
+                layout_master_part = None
+        active_theme_part = (_related_part(layout_master_part, THEME_RELTYPE)
+                             if layout_master_part is not None else None)
+        layout_sha = _xml_part_sha256(layout.part)
+        master_sha = _xml_part_sha256(layout_master_part)
+        theme_sha = _xml_part_sha256(active_theme_part)
         master_index = None
         layout_index = None
         for mi, master in enumerate(prs.slide_masters):
@@ -435,6 +634,14 @@ def inspect(path):
             "slide_id": slide.slide_id,
             "slide_part": slide_part,
             "layout": layout.name,
+            "layout_part": layout_part,
+            "layout_content_sha256": layout_sha,
+            "master_part": (str(layout_master_part.partname)
+                            if layout_master_part is not None else None),
+            "master_content_sha256": master_sha,
+            "theme_part": (str(active_theme_part.partname)
+                           if active_theme_part is not None else None),
+            "theme_content_sha256": theme_sha,
             "master_index": master_index,
             "layout_index": layout_index,
             "notes": {"present": notes is not None,
@@ -469,6 +676,7 @@ def inspect(path):
         "template": {
             "slide_size": slide_size,
             "theme_fonts": theme_fonts_from_zip(path),
+            "active_theme_fonts": active_theme_fonts,
             "masters": masters,
         },
         "slide_count": len(slides),
@@ -497,8 +705,13 @@ def _series_tuple(chart):
 
 
 def _chart_identity(chart):
-    """Exact identity used to pre-pair genuinely unchanged charts."""
-    return chart.get("xml_sha256"), chart.get("chart_type"), tuple(_series_tuple(chart))
+    """Exact identity used to pre-pair genuinely unchanged charts.
+
+    The embedded workbook is part of the identity: a byte-identical chart XML
+    whose editable workbook changed must not pre-pair as "retained".
+    """
+    return (chart.get("xml_sha256"), chart.get("chart_type"),
+            tuple(_series_tuple(chart)), chart.get("workbook_sha256"))
 
 
 def _slide_text(slide):
@@ -516,22 +729,95 @@ def placed_picture_hashes(deck):
 
 
 def target_template_report(target, destination):
+    """Verify the destination's real slide -> layout -> master -> theme chain.
+
+    Comparison is content-based (canonical OOXML with relationships resolved),
+    not by layout name/geometry or by package-scoped part names, so a different
+    master colour palette is caught even when names and placeholder boxes match.
+    Notes-only themes are excluded because they are reached from the notes
+    master, never from a slide master.
+    """
     expected = target["template"]
     actual = destination["template"]
     expected_masters = expected["masters"]
-    actual_masters = actual["masters"]
+
+    # Chains the assigned template actually offers.
+    expected_layout_sigs = set()
+    expected_master_sigs = set()
+    expected_theme_sigs = set()
+    valid_chains = set()
+    for master in expected_masters:
+        master_sig = master.get("content_sha256")
+        theme_sig = (master.get("theme") or {}).get("content_sha256")
+        expected_master_sigs.add(master_sig)
+        expected_theme_sigs.add(theme_sig)
+        for layout in master["layouts"]:
+            layout_sig = layout.get("content_sha256")
+            expected_layout_sigs.add(layout_sig)
+            valid_chains.add((layout_sig, master_sig, theme_sig))
+
     mismatches = []
+    chain_mismatches = []
+    theme_mismatch_slides = []
+    master_mismatch_slides = []
+    layout_mismatch_slides = []
     for slide in destination["slides"]:
-        mi, li = slide["master_index"], slide["layout_index"]
-        if mi is None or li is None or mi >= len(expected_masters):
-            mismatches.append(slide["slide"])
+        layout_sig = slide.get("layout_content_sha256")
+        master_sig = slide.get("master_content_sha256")
+        theme_sig = slide.get("theme_content_sha256")
+        chain = (layout_sig, master_sig, theme_sig)
+        reasons = []
+        if layout_sig not in expected_layout_sigs:
+            reasons.append("layout")
+        if master_sig not in expected_master_sigs:
+            reasons.append("master")
+        if theme_sig not in expected_theme_sigs:
+            reasons.append("theme")
+        if not reasons and chain not in valid_chains:
+            # Each part exists in the template but not in this combination.
+            reasons.append("chain")
+        if not reasons:
             continue
-        layouts = expected_masters[mi]["layouts"]
-        if li >= len(layouts) or actual_masters[mi]["layouts"][li] != layouts[li]:
-            mismatches.append(slide["slide"])
-    return {"assigned_size_matches": expected["slide_size"] == actual["slide_size"],
-            "assigned_theme_fonts_match": expected["theme_fonts"] == actual["theme_fonts"],
-            "slides_with_unrecognized_layout": mismatches}
+        mismatches.append(slide["slide"])
+        if "layout" in reasons:
+            layout_mismatch_slides.append(slide["slide"])
+        if "master" in reasons:
+            master_mismatch_slides.append(slide["slide"])
+        if "theme" in reasons:
+            theme_mismatch_slides.append(slide["slide"])
+        chain_mismatches.append({
+            "slide": slide["slide"],
+            "reasons": reasons,
+            "layout": slide.get("layout"),
+            "layout_part": slide.get("layout_part"),
+            "master_part": slide.get("master_part"),
+            "theme_part": slide.get("theme_part"),
+            "layout_content_sha256": layout_sig,
+            "master_content_sha256": master_sig,
+            "theme_content_sha256": theme_sig,
+        })
+
+    expected_fonts = expected.get("active_theme_fonts", [])
+    actual_fonts = actual.get("active_theme_fonts", [])
+    size_matches = expected["slide_size"] == actual["slide_size"]
+    fonts_match = expected_fonts == actual_fonts
+    chain_matches = not mismatches
+    return {
+        "assigned_size_matches": size_matches,
+        "assigned_theme_fonts_match": fonts_match,
+        "slides_with_unrecognized_layout": mismatches,
+        # Precise, additive diagnostics ("theme", "layout", "master", "chain").
+        "assigned_template_matches": size_matches and fonts_match and chain_matches,
+        "assigned_chain_matches": chain_matches,
+        "assigned_theme_matches": not theme_mismatch_slides,
+        "assigned_master_matches": not master_mismatch_slides,
+        "assigned_layout_matches": not layout_mismatch_slides,
+        "slides_with_mismatched_theme": theme_mismatch_slides,
+        "slides_with_mismatched_master": master_mismatch_slides,
+        "slides_with_mismatched_layout": layout_mismatch_slides,
+        "chain_mismatches": chain_mismatches,
+        "notes_only_themes_ignored": True,
+    }
 
 
 def diff(source, destination, target=None):
@@ -611,29 +897,54 @@ def diff(source, destination, target=None):
             charts.append({"slide": slide_no, "chain": y["chain"],
                            "status": "retained",
                            "source_type": x["chart_type"], "destination_type": y["chart_type"],
-                           "chart_xml_changed": False})
+                           "chart_xml_changed": False,
+                           "chart_workbook_changed": False,
+                           "source_workbook_sha256": x.get("workbook_sha256"),
+                           "destination_workbook_sha256": y.get("workbook_sha256")})
         xs = [x for i, x in enumerate(xs) if i not in paired_x]
         ys = [y for j, y in enumerate(ys) if j not in paired_y]
         for i in range(max(len(xs), len(ys))):
             if i >= len(xs):
                 charts.append({"slide": slide_no, "chain": ys[i]["chain"],
-                               "status": "added_native_chart"})
+                               "status": "added_native_chart",
+                               "workbook_sha256": ys[i].get("workbook_sha256")})
             elif i >= len(ys):
                 charts.append({"slide": slide_no, "chain": xs[i]["chain"],
-                               "status": "removed_native_chart"})
+                               "status": "removed_native_chart",
+                               "workbook_sha256": xs[i].get("workbook_sha256")})
             else:
                 x, y = xs[i], ys[i]
+                xml_changed = x["xml_sha256"] != y["xml_sha256"]
+                workbook_changed = (x.get("workbook_sha256")
+                                    != y.get("workbook_sha256"))
                 if _series_tuple(x) == _series_tuple(y):
                     chart_type_changed = x["chart_type"] != y["chart_type"]
-                    charts.append({"slide": slide_no, "chain": y["chain"],
-                                   "status": "changed_chart_type" if chart_type_changed else "retained",
-                                   "source_type": x["chart_type"], "destination_type": y["chart_type"],
-                                   "chart_xml_changed": x["xml_sha256"] != y["xml_sha256"]})
+                    if workbook_changed and not xml_changed and not chart_type_changed:
+                        # Cached chart XML unchanged but the editable embedded
+                        # workbook changed: a real edit, never "retained".
+                        status = "changed_embedded_workbook"
+                    elif chart_type_changed:
+                        status = "changed_chart_type"
+                    else:
+                        status = "retained"
+                    charts.append({
+                        "slide": slide_no, "chain": y["chain"], "status": status,
+                        "source_type": x["chart_type"], "destination_type": y["chart_type"],
+                        "chart_xml_changed": xml_changed,
+                        "chart_workbook_changed": workbook_changed,
+                        "source_workbook_sha256": x.get("workbook_sha256"),
+                        "destination_workbook_sha256": y.get("workbook_sha256"),
+                        "source_workbook_part": x.get("workbook_part"),
+                        "destination_workbook_part": y.get("workbook_part"),
+                    })
                 else:
                     charts.append({
                         "slide": slide_no, "chain": y["chain"], "status": "changed_or_corrupted",
-                        "source": {"part": x.get("part"), "series": x["series"]},
-                        "destination": {"part": y.get("part"), "series": y["series"]},
+                        "source": {"part": x.get("part"), "series": x["series"],
+                                   "workbook_sha256": x.get("workbook_sha256")},
+                        "destination": {"part": y.get("part"), "series": y["series"],
+                                        "workbook_sha256": y.get("workbook_sha256")},
+                        "chart_workbook_changed": workbook_changed,
                     })
 
     slides = []
