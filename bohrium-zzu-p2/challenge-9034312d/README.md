@@ -114,7 +114,10 @@ must not be cited.
 `build_result` preserves **all** case `output_contract` keys, adds `case_id`, and
 records `status`, `sources`, `uncertainty`, `change_record`, `validation`
 (including `port_audit`), `artifacts`, `partial_notes`. No contract key is
-fabricated.
+fabricated. All generated values are assembled first, so a contract that
+explicitly lists `case_id`/`status`/`summary`/`validation`/`change_record` is
+served the real value (never the contract's description text); `partial` is
+reserved for declared fields that genuinely have no value.
 
 ## Local tests
 
