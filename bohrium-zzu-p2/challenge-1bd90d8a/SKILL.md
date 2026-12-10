@@ -22,8 +22,11 @@ and keep it editable and auditable." Supported chart types:
 - `bar` (single or grouped series, optional `yerr`)
 - `scatter` (with optional `yerr` / `xerr`)
 
-Anything else (heatmap, box/violin, contour, multi-panel composite, 3-D, complex
-annotations) is out of automatic scope. Do **not** approximate it silently. Follow
+Anything else (heatmap, box/violin, contour, multi-panel composite, 3-D,
+computed significance marks) is out of automatic scope. Optional **source-bound
+comparison annotations** are supported: a bracket between two plotted
+observations with a label copied literally from a source cell (see step 2). Do
+**not** approximate anything else silently. Follow
 `references/extension_guide.md`, which explains how to extend the renderer with a
 small matplotlib function while keeping the same binding, validation and export
 contract. State the limitation in `result.json`.
@@ -57,24 +60,25 @@ actual columns and physical rows you inspected (`scripts/chart_skill.py inspect`
      explicit `x`/`y` (and optional `yerr`/`xerr`) channels;
    - `legend` entries that map **one-to-one** to series and repeat the series
      symbol, so the legend is a quantitative key for series identity;
+   - optional `comparisons[]` linking two **plotted** observations with
+     `left`/`right` endpoints of `{series, row}` (1-based physical row) and a
+     `label_from` of `{field, row}` naming the source cell whose text is copied
+     literally onto the bracket. Never invent a p-value, star or significance
+     threshold;
    - `style` for font, size, DPI, line width, grid, legend position, formats.
    When showing error bars, put their source-stated interpretation (SD, SE, CI,
    measurement bounds, or unspecified magnitude) and any known sample size in
    the chart caption or subtitle. Do not assign a convention absent from the
    source. Preserve graph units and all explicit bounds.
    See `references/spec_schema.md`.
-3. **Render** (generates SVG + PNG + PDF and a binding manifest):
-   `python3 "$SKILL_DIR/scripts/chart_skill.py" render --spec /app/work/spec.json --out /app/output`
-4. **Revise an existing figure minimally** (design-only patch):
-   `python3 "$SKILL_DIR/scripts/chart_skill.py" revise --base /app/work/spec.json --patch /app/work/patch.json --out /app/output`
-   The patch may change only style/labels/legend/axis presentation/series
-   appearance. Binding fields are rejected, and value invariants are re-checked.
-5. **Emit the case result** (adds `case_id`, `output_contract`, task hash and the
-   exact case keys actually used):
+3. **Create and deliver a new chart** with one command:
    `python3 "$SKILL_DIR/scripts/chart_skill.py" run-case --case /input/case.json --task /input/task.md --spec /app/work/spec.json --work /app/work --out /app/output`
+4. **Deliver a design-only revision** with one command:
+   `python3 "$SKILL_DIR/scripts/chart_skill.py" revise --base /app/work/spec.json --patch /app/work/patch.json --case /input/case.json --task /input/task.md --out /app/output`
+   This command writes the revised files, case contract, source bindings, and measured value and style checks together. The patch can only change presentation. Use `render` or `revise` without a case for standalone development.
+5. Open the actual SVG, PNG and PDF and check the plot, legend, uncertainty and exported text against the real material.
 
-All commands exit `0` on success and `2` on a spec/data/provenance failure.
-`result.json` is always written, with `status: ok` or `status: error`.
+Public delivery commands exit 0 for complete output, 1 for unresolved case fields, or 2 for input or verification failure. Relative CSV paths resolve next to the spec with a case-directory fallback, and `--source-dir` overrides both.
 
 When a real starting vector figure is provided, open its layers and identify
 the target marks first. Apply cosmetic-only SVG edits to the original source
@@ -99,8 +103,10 @@ For an `ok` run the output directory contains:
 - `figure.pdf` — vector with embedded (not outlined) text;
 - `binding.json` — the same reversible figure→source map;
 - `result.json` — status, source hash/columns/row count, per-point bindings,
-  export checks, warnings, uncertainties and (for revisions) value invariants,
-  the design change list and a measured design-delta fraction.
+  comparison endpoint/label provenance, export checks, warnings, uncertainties
+  and (for revisions) value invariants, the design change list and a measured
+  design-delta fraction. Comparison provenance is also embedded in the SVG
+  `<metadata id="source-value-binding">` block and in `binding.json`.
 
 `run-case` also copies `case_id`, maps real artifact/evidence values to original `output_contract` fields,
 records `case_keys` and the `task.md` SHA-256. Complete case-specific unknown fields from actual outputs; keep unresolvable fields null or a case-valid partial value.
@@ -130,6 +136,12 @@ The renderer rejects, without writing a figure:
   `LEGEND_INCOMPLETE`);
 - any attempt to infer errors (`infer: true` → `ERROR_INFERENCE_FORBIDDEN`);
 - log scale over non-positive data (`LOG_NONPOSITIVE`);
+- a comparison endpoint/label that names an unknown series, a row the series
+  does not plot, a missing source field/row, or an empty label
+  (`COMPARISON_SERIES_MISMATCH`, `COMPARISON_ENDPOINT_NOT_PLOTTED`,
+  `COMPARISON_LABEL_FIELD_NOT_FOUND`, `COMPARISON_LABEL_ROW_OUT_OF_RANGE`,
+  `COMPARISON_LABEL_EMPTY`), or that tries to infer significance
+  (`COMPARISON_INFERENCE_FORBIDDEN`);
 - a patch that touches binding/value fields (`PATCH_FORBIDDEN_FIELD`);
 - a revision whose values change (`VALUE_INVARIANT_VIOLATION`).
 
@@ -159,4 +171,7 @@ horizontal and vertical uncertainty with caps. Verify the actual preview as
 well as the binding manifest. When editing an existing SVG, a chart mark ID
 may wrap one painted element. The editor updates that painted element and
 preserves its geometry. If a group contains several marks, select the exact
-painted element by ID. Render the edited SVG to confirm the intended change.
+painted element by ID. A group that wraps a whole series may instead be given
+`opacity`, which SVG composites as one layer (deliberate whole-series
+semantics); any other presentation attribute on a multi-mark group is rejected
+as ambiguous. Render the edited SVG to confirm the intended change.

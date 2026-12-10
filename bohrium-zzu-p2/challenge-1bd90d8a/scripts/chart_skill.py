@@ -31,14 +31,14 @@ from chartlib.result import (
     attach_case_context,
     write_result,
 )
-from chartlib.source import load_source, resolve_series
+from chartlib.source import load_source, resolve_comparisons, resolve_series
 from chartlib.spec import (
     effective_style,
     load_json,
     merge_design_patch,
     validate_spec,
 )
-from chartlib.util import ensure_dir, sha256_file, write_json
+from chartlib.util import ensure_dir, normalize_unit, sha256_file, write_json
 from chartlib.verify import (
     compare_signatures,
     png_design_delta,
@@ -59,11 +59,14 @@ def _base_dir_for(spec_path, spec):
 def _normalize_unit(value):
     """Normalize a unit the same way the source-level error-unit check does.
 
-    Whitespace is collapsed and the micro sign is unified so that ``"µV"`` and
-    ``"μV"`` compare equal and ``"uOhm  cm"`` matches ``"uOhm cm"``. This reuses
-    the existing normalizer's semantics rather than inventing a conversion.
+    Micro-prefix glyph variants are unified and explicit multiplication glyphs
+    (``·``, ``⋅``, ``×``, ``*`` ...) are treated as whitespace, so
+    ``"uOhm cm"``, ``"uOhm·cm"`` and ``"uOhm  cm"`` compare equal. Letter case
+    and real unit scales are preserved, so ``"m"`` and ``"M"`` or ``"eV"`` and
+    ``"EV"`` stay a genuine mismatch. This reuses the shared normalizer's
+    semantics rather than inventing a conversion.
     """
-    return " ".join(str(value).replace("µ", "μ").split())
+    return normalize_unit(value)
 
 
 def _explicit_unit(value):
@@ -151,8 +154,11 @@ def _write_binding(out_dir, manifest, spec):
         "series": manifest["series_summary"],
         "categories": manifest.get("categories", []),
         "bindings": manifest["bindings"],
+        "comparisons": manifest.get("comparisons", []),
     }
-    return write_json(os.path.join(out_dir, "binding.json"), payload)
+    path = os.path.join(out_dir, "binding.json")
+    write_json(path, payload)
+    return path
 
 
 def _print(obj):
@@ -202,6 +208,7 @@ def cmd_validate(args):
         _validate_spec_and_units(spec)
         base_dir = _base_dir_for(args.spec, spec)
         table, resolved = resolve_series(spec, base_dir)
+        comparisons = resolve_comparisons(spec, table, resolved)
         counts = [
             {"series": entry["spec"]["id"], "n_points": len(entry["y"]),
              "has_yerr": entry["yerr"] is not None,
@@ -213,6 +220,15 @@ def cmd_validate(args):
             "chart_type": spec["chart"]["type"],
             "source": table.summary(),
             "series": counts,
+            "comparisons": [
+                {"id": comp["id"],
+                 "left": {"series": comp["left"]["series"],
+                          "row": comp["left"]["row"]},
+                 "right": {"series": comp["right"]["series"],
+                           "row": comp["right"]["row"]},
+                 "label": comp["label"]}
+                for comp in comparisons
+            ],
             "formats": effective_style(spec)["formats"],
         })
         return 0
@@ -267,14 +283,18 @@ def cmd_render(args):
 def cmd_revise(args):
     ensure_dir(args.out)
     base_spec = None
+    case = None
     try:
+        case = load_json(args.case, "case") if args.case else None
+        if case is not None and not isinstance(case, dict):
+            raise ChartError("CASE_INVALID", "The case must be a JSON object.")
         base_spec = load_json(args.base)
         patch = load_json(args.patch, "patch")
         merged, changes = merge_design_patch(base_spec, patch)
         _validate_spec_and_units(base_spec)
         _validate_spec_and_units(merged)
         _check_revised_axis_units(base_spec, merged)
-        base_dir = _base_dir_for(args.base, base_spec)
+        base_dir = _case_source_dir(base_spec, args.base, args.case, args.source_dir)
         _, base_resolved = resolve_series(base_spec, base_dir)
         _, merged_resolved = resolve_series(merged, base_dir)
         before = value_signature(base_resolved)
@@ -295,10 +315,12 @@ def cmd_revise(args):
             manifest = render_chart(
                 merged, base_dir, args.out,
                 formats=_parse_formats(args.formats), filename=args.filename)
-            delta = png_design_delta(
-                base_manifest["artifacts"]["png"],
-                manifest["artifacts"]["png"],
-            )
+            revision_png = manifest["artifacts"].get("png")
+            if revision_png is None:
+                preview = render_chart(
+                    merged, base_dir, work, formats=["png"], filename="revision")
+                revision_png = preview["artifacts"]["png"]
+            delta = png_design_delta(base_manifest["artifacts"]["png"], revision_png)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -335,25 +357,38 @@ def cmd_revise(args):
                                 "journal-style review remain human/LLM-judge work.",
             },
         }
+        if case is not None:
+            replay_path = os.path.join(args.out, "spec_used.json")
+            write_json(replay_path, merged)
+            result["spec_used"] = {"path": replay_path, "sha256": sha256_file(replay_path)}
+            result["source"]["resolved_base_dir"] = base_dir
+            result["case_id"] = case.get("case_id") or case.get("id") or result["case_id"]
+            attach_case_context(result, case, args.case, args.task)
         write_result(args.out, result)
         _print({
-            "status": "ok",
+            "status": result["status"],
             "mode": "revise",
             "changes": changes,
             "value_invariants_equal": True,
             "design_delta": delta,
             "artifacts": result["artifacts"],
         })
-        return 0
+        return 0 if result["status"] == "ok" else 1
     except ChartError as error:
-        result = assemble_error("revise", error, spec=base_spec)
+        result = assemble_error("revise", error, spec=base_spec,
+                                case_id=(case or {}).get("case_id") if isinstance(case, dict) else None)
+        if isinstance(case, dict):
+            attach_case_context(result, case, args.case, args.task)
         write_result(args.out, result)
         _print({"status": "error", "error": error.to_dict()})
         return 2
     except Exception as exc:
         wrapped = ChartError("UNEXPECTED_ERROR", str(exc),
                              {"traceback": traceback.format_exc()})
-        result = assemble_error("revise", wrapped, spec=base_spec)
+        result = assemble_error("revise", wrapped, spec=base_spec,
+                                case_id=(case or {}).get("case_id") if isinstance(case, dict) else None)
+        if isinstance(case, dict):
+            attach_case_context(result, case, args.case, args.task)
         write_result(args.out, result)
         _print({"status": "error", "error": wrapped.to_dict()})
         return 2
@@ -381,6 +416,20 @@ def _resolve_case_spec(case, case_dir, explicit_spec):
     )
 
 
+def _case_source_dir(spec, spec_path, case_path, source_dir):
+    """Find a real CSV next to the authoring spec or the supplied case."""
+    if source_dir:
+        return os.path.abspath(source_dir)
+    case_dir = os.path.dirname(os.path.abspath(case_path)) if case_path else None
+    spec_dir = _base_dir_for(spec_path, spec) if spec_path else case_dir
+    source = spec.get("source", {})
+    path = source.get("path") if isinstance(source, dict) else None
+    if (case_dir and spec_dir != case_dir and isinstance(path, str)
+            and not os.path.isabs(path) and not os.path.isfile(os.path.join(spec_dir, path))):
+        return case_dir
+    return spec_dir or os.getcwd()
+
+
 def cmd_run_case(args):
     ensure_dir(args.out)
     ensure_dir(args.work)
@@ -405,13 +454,11 @@ def cmd_run_case(args):
                 f"case file {os.path.abspath(args.case)}; source "
                 f"{source.get('path') or 'inline table'}"
             )
-        base_dir = case_dir
-        if args.source_dir:
-            base_dir = os.path.abspath(args.source_dir)
+        base_dir = _case_source_dir(spec, spec_path, args.case, args.source_dir)
 
         _validate_spec_and_units(spec)
 
-        resolved_spec_path = os.path.join(args.work, "spec_used.json")
+        resolved_spec_path = os.path.join(args.out, "spec_used.json")
         write_json(resolved_spec_path, spec)
 
         manifest = render_chart(
@@ -494,6 +541,9 @@ def build_parser():
     revise.add_argument("--out", required=True)
     revise.add_argument("--formats", default=None)
     revise.add_argument("--filename", default="figure")
+    revise.add_argument("--case", help="attach the real case contract without regenerating")
+    revise.add_argument("--task", help="actual case task Markdown")
+    revise.add_argument("--source-dir", help="explicit base for relative source paths")
     revise.set_defaults(func=cmd_revise, _mode="revise")
 
     run_case = sub.add_parser("run-case", help="run a real case into /app/output")

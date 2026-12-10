@@ -26,6 +26,16 @@ Run through this before delivering a figure.
       paraphrased.
 - [ ] Category tick labels match source strings.
 
+## Comparison annotations
+
+- [ ] Each `left`/`right` endpoint names a plotted series and a 1-based physical
+      row that the series actually selects.
+- [ ] `label_from` points at a real source field/row and the label is copied
+      literally (not paraphrased).
+- [ ] No p-value, star or significance threshold was inferred or invented.
+- [ ] Endpoint and label provenance appear in `result.json`, `binding.json` and
+      the SVG `<metadata>` block.
+
 ## Exports
 
 - [ ] SVG present, text is native (`<text`, not outlined paths).

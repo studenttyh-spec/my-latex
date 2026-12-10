@@ -6,7 +6,7 @@ import struct
 from xml.sax.saxutils import escape
 
 from .errors import ChartError
-from .source import resolve_series
+from .source import resolve_comparisons, resolve_series
 from .spec import SYMBOL_MARKERS, effective_style, validate_spec
 from .util import ensure_dir, label_text, sha256_file
 from .verify import artifact_record
@@ -122,8 +122,9 @@ def _png_size(path):
     return width, height
 
 
-def _export_checks(paths, title):
+def _export_checks(paths, title, annotation_labels=None):
     checks = []
+    labels = list(annotation_labels or [])
     for fmt, path in paths.items():
         record = artifact_record(path, fmt)
         if fmt == "svg":
@@ -136,6 +137,11 @@ def _export_checks(paths, title):
             record["title_text_present"] = (
                 title in content or escape(title) in content
             )
+            record["annotation_count"] = len(labels)
+            if labels:
+                record["annotation_text_present"] = all(
+                    text in content or escape(text) in content for text in labels
+                )
         elif fmt == "png":
             width, height = _png_size(path)
             record["pixel_width"] = width
@@ -161,6 +167,7 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
     table, resolved = resolve_series(spec, base_dir)
     if not resolved:
         raise ChartError("SERIES_INVALID", "No series to plot.")
+    comparisons = resolve_comparisons(spec, table, resolved)
 
     axes = spec.get("axes") or {}
     x_axis = axes.get("x") or {}
@@ -234,6 +241,11 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
     if not visible:
         raise ChartError("SERIES_INVALID", "All series are hidden; nothing to plot.")
 
+    # Actual plotted data coordinates per series, used to anchor annotations.
+    plot_x = {}
+    plot_y = {}
+    plot_yerr = {}
+
     group_count = len(visible)
     for rank, entry in enumerate(visible):
         item = entry["spec"]
@@ -256,6 +268,7 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
             width = float(style["bar_width"]) / group_count
             offset = (rank - (group_count - 1) / 2.0) * width
             positions = [position + offset for position in xs]
+            bar_plot_x = positions
             bars = ax.bar(
                 positions, ys, width=width * 0.92, color=color,
                 edgecolor="#222222", linewidth=0.5,
@@ -265,6 +278,7 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
             )
             for index, bar in enumerate(bars):
                 bar.set_gid(f"{sid}_p{index}")
+            plot_x[sid] = bar_plot_x
         else:
             if chart_type in {"line"} and linestyle not in ("", "None", "none", None):
                 line, = ax.plot(
@@ -285,6 +299,9 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
                     linewidths=0.4, zorder=zorder,
                 )
                 point.set_gid(f"{sid}_p{index}")
+            plot_x[sid] = xs
+        plot_y[sid] = ys
+        plot_yerr[sid] = yerrs
 
     # Legend: either the declared one-to-one mapping or an explicit auto note.
     legend_cfg = spec.get("legend") or {}
@@ -369,6 +386,74 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
         ax.set_xticklabels(categories, rotation=rotation,
                            ha="right" if rotation else "center")
 
+    # Source-bound comparison annotations: an editable bracket plus the literal
+    # source label, anchored to the actual plotted points (bar offsets included).
+    if comparisons:
+        y_scale = y_axis.get("scale", "linear")
+        all_y = [value for ys in plot_y.values() for value in ys]
+        span = (max(all_y) - min(all_y)) if len(all_y) > 1 else 0.0
+        if span <= 0:
+            span = abs(max(all_y)) if all_y else 0.0
+        if span <= 0:
+            span = 1.0
+        comparison_color = style.get("comparison_color", "#222222")
+        comparison_lw = float(style.get("comparison_linewidth",
+                                        max(0.8, style["line_width"] * 0.7)))
+        needed_top = None
+        for comp in comparisons:
+            left = comp["left"]
+            right = comp["right"]
+            lx = plot_x[left["series"]][left["point_index"]]
+            rx = plot_x[right["series"]][right["point_index"]]
+            ly = plot_y[left["series"]][left["point_index"]]
+            ry = plot_y[right["series"]][right["point_index"]]
+            lerr = plot_yerr.get(left["series"])
+            rerr = plot_yerr.get(right["series"])
+            l_top = ly + (lerr[left["point_index"]] if lerr else 0.0)
+            r_top = ry + (rerr[right["point_index"]] if rerr else 0.0)
+            top = max(l_top, r_top)
+            offset = comp.get("y_offset")
+            if y_scale == "log":
+                factor = 1.0 + (offset if offset is not None else 0.08)
+                if factor <= 1.0:
+                    factor = 1.08
+                bracket_y = top * factor
+                tick = bracket_y * (1.0 - 1.0 / (1.0 + (factor - 1.0) * 0.5))
+                label_y = bracket_y * (1.0 + (factor - 1.0) * 0.4)
+            else:
+                gap = (offset if offset is not None else 0.06) * span
+                bracket_y = top + gap
+                tick = gap * 0.5
+                label_y = bracket_y + gap * 0.35
+            bracket, = ax.plot(
+                [lx, lx, rx, rx],
+                [bracket_y - tick, bracket_y, bracket_y, bracket_y - tick],
+                color=comparison_color, linewidth=comparison_lw,
+                clip_on=False, zorder=5, solid_capstyle="butt",
+            )
+            bracket.set_gid(f"annotation_{comp['id']}_bracket")
+            label = ax.text(
+                (lx + rx) / 2.0, label_y, comp["label"]["text"],
+                ha="center", va="bottom", color=comparison_color,
+                fontsize=max(1.0, style["font_size"] - 1), clip_on=False,
+                zorder=5,
+            )
+            label.set_gid(f"annotation_{comp['id']}_label")
+            if needed_top is None or label_y > needed_top:
+                needed_top = label_y
+        if needed_top is not None:
+            current_top = ax.get_ylim()[1]
+            if needed_top > current_top:
+                if y_axis.get("max") is not None:
+                    plt.close(fig)
+                    raise ChartError(
+                        "COMPARISON_AXIS_BOUNDS",
+                        "The source-bound comparison does not fit within the explicit "
+                        "y maximum. Review the authorized axis bounds or omit the annotation.",
+                        {"y_max": y_axis["max"], "required_top": needed_top},
+                    )
+                ax.set_ylim(top=needed_top)
+
     if style.get("grid", True):
         ax.grid(True, alpha=float(style["grid_alpha"]), linewidth=0.4)
         ax.set_axisbelow(True)
@@ -403,12 +488,14 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
         "title": title,
         "source": table.summary(),
         "bindings": bindings,
+        "comparisons": comparisons,
     }
+    annotation_labels = [comp["label"]["text"] for comp in comparisons]
     if "svg" in paths:
         _inject_svg_metadata(paths["svg"], metadata)
     plt.close(fig)
 
-    checks = _export_checks(paths, title)
+    checks = _export_checks(paths, title, annotation_labels)
     if "svg" in paths:
         svg_check = next(c for c in checks if c["format"] == "svg")
         if not svg_check.get("native_text_present"):
@@ -421,6 +508,12 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
                 "EXPORT_CHECK_FAILED",
                 "SVG binding metadata was not embedded.",
             )
+        if comparisons and not svg_check.get("annotation_text_present", True):
+            raise ChartError(
+                "EXPORT_CHECK_FAILED",
+                "Comparison annotation label text was not found as native SVG "
+                "text; refusing to present an unbound annotation.",
+            )
 
     return {
         "artifacts": paths,
@@ -429,6 +522,7 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
         "series_summary": series_summary,
         "table": table.summary(),
         "categories": categories,
+        "comparisons": comparisons,
         "warnings": warnings,
         "metadata": metadata,
         "formats": chosen,

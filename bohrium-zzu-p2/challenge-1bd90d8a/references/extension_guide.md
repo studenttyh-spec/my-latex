@@ -1,9 +1,13 @@
 # Extending beyond line / bar / scatter / error bars
 
 Automatic scope is deliberately bounded. Do **not** approximate a heatmap,
-box/violin, contour, multi-panel composite, 3-D plot, significance annotation or
-asymmetric error bar with a supported type. Instead, add a small renderer while
-keeping the same binding and export contract.
+box/violin, contour, multi-panel composite, 3-D plot, computed significance mark
+or asymmetric error bar with a supported type. (A **source-bound comparison
+annotation** — a bracket between two plotted observations with a label copied
+literally from a source cell — is supported and declared through the spec's
+`comparisons` list; see `spec_schema.md`. Computing a p-value, stars or a
+significance threshold is *not* supported and must never be inferred.) Instead,
+add a small renderer while keeping the same binding and export contract.
 
 ## Rules for an extension
 

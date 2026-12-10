@@ -80,11 +80,34 @@ Full schema and failure codes: `references/spec_schema.md`.
 **Unit consistency.** Raw source values are plotted in their cell units, so an
 explicit numeric `x`/`y` channel `unit` (and any explicit `xerr`/`yerr` unit)
 must match an explicit `axes.x`/`axes.y` `label.unit` after the same
-whitespace/micro-sign normalization used for error units. A conflict fails closed
-with `AXIS_UNIT_MISMATCH` (case/axis/series evidence in `result.json`) instead of
+normalization used for error units. That normalization unifies micro-prefix glyph
+variants (`µ`/`μ`) and treats explicit multiplication glyphs (`·`, `⋅`, `×`, `*`)
+as whitespace before collapsing whitespace, so `uOhm cm`, `uOhm·cm` and
+`uOhm  cm` are equivalent. Letter case and real unit scales are preserved, so
+`m`/`M` and `eV`/`EV` remain genuine mismatches. A conflict fails closed with
+`AXIS_UNIT_MISMATCH` (case/axis/series evidence in `result.json`) instead of
 guessing a conversion. This is checked on public create (`validate`, `render`,
 `run-case`) and design-only `revise` (both base and merged specs). Omitted units,
 category axes and exact same-unit specs keep working unchanged.
+
+**Comparison annotations (optional).** A spec may carry `comparisons[]` entries
+that link two **plotted** observations and copy a label literally from the
+source table:
+
+```json
+{"id": "c1",
+ "left":  {"series": "s_a", "row": 1},
+ "right": {"series": "s_b", "row": 1},
+ "label_from": {"field": "comparison_label", "row": 1}}
+```
+
+`row` is always the 1-based physical data row (header excluded). The renderer
+validates the named series/rows and the source label on `validate`, `render` and
+`run-case`, draws an editable bracket/label anchored to the actual plotted points
+(including grouped-bar offsets), and records endpoint and label provenance in
+`result.json`, `binding.json` and the embedded SVG `<metadata>`. No p-value,
+star or significance threshold is ever inferred; declaring one fails with
+`COMPARISON_INFERENCE_FORBIDDEN`. Specs without `comparisons` are unchanged.
 
 ## Fail-closed behaviour
 
@@ -104,9 +127,11 @@ revised renders (a heuristic indicator of a minimal design change).
 
 ## Limitations
 
-- Automatic scope: line/bar/scatter/error-bar with linear or log axes. Heatmaps,
-  box/violin, contours, multi-panel composites, annotations/significance marks
-  and asymmetric errors require the documented matplotlib extension.
+- Automatic scope: line/bar/scatter/error-bar with linear or log axes, plus
+  optional source-bound comparison annotations (a bracket with a label copied
+  literally from a source cell). Heatmaps, box/violin, contours, multi-panel
+  composites, computed significance marks and asymmetric errors require the
+  documented matplotlib extension.
 - Binding uses field + physical row/key selection; it does not parse arbitrary
   Excel/PDF tables. Convert or provide an inline table.
 - CJK text needs a CJK font installed and listed in `style.font_family`;
@@ -129,4 +154,15 @@ horizontal and vertical uncertainty with caps. Verify the actual preview as
 well as the binding manifest. When editing an existing SVG, a chart mark ID
 may wrap one painted element. The editor updates that painted element and
 preserves its geometry. If a group contains several marks, select the exact
-painted element by ID. Render the edited SVG to confirm the intended change.
+painted element by ID. A group that wraps a whole series may instead take
+`opacity`, which SVG composites as one layer (deliberate whole-series semantics);
+other presentation attributes on a multi-mark group are rejected as ambiguous.
+Render the edited SVG to confirm the intended change.
+
+A synthetic comparison example is available at
+`examples/synthetic_comparison.bar.spec.json` (grouped bars with literal
+source-bound labels).
+
+### Deliver a case revision
+
+Pass `--case CASE.json --task task.md` directly to `chart_skill.py revise` to deliver the revised figure, binding manifest, value checks, and case fields in the same operation. Relative source paths resolve next to the spec, then the case directory; `--source-dir` sets an explicit base.

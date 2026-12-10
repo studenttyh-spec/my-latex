@@ -19,17 +19,32 @@ PAINTED_TAGS = {
 }
 
 
-def style_target(element, identifier):
+# SVG group `opacity` composites the whole group as a single layer in the
+# rendering model, so applying it to a real multi-mark series group is a
+# deliberate, well-defined whole-series operation. Attributes that merely
+# inherit per child (fill, stroke, font-*, *-opacity) are not composited the
+# same way and stay ambiguous on a multi-mark group.
+GROUP_COMPOSITED_STYLE = {"opacity"}
+
+
+def style_target(element, identifier, attrs):
     if element.tag != "{http://www.w3.org/2000/svg}g":
         return element
     painted = [
         node for node in element.iter()
         if isinstance(node.tag, str) and node.tag.rsplit("}", 1)[-1] in PAINTED_TAGS
     ]
-    if len(painted) != 1:
-        raise ValueError(f"Group {identifier} has {len(painted)} painted elements. "
-                         "Select the exact painted element by ID.")
-    return painted[0]
+    if len(painted) == 1:
+        return painted[0]
+    if painted and set(attrs) <= GROUP_COMPOSITED_STYLE:
+        # Whole-group opacity: apply to the real <g> with deliberate series
+        # semantics rather than guessing one of several painted descendants.
+        return element
+    raise ValueError(
+        f"Group {identifier} has {len(painted)} painted elements. Select the "
+        "exact painted element by ID, or set only group `opacity` to style the "
+        "whole series."
+    )
 
 
 def apply_style(element, attrs):
@@ -77,7 +92,7 @@ def revise(source, patches, output):
                    ("url(", "javascript:", "<", ">", ";", "{", "}", "!", "\\"))
                for v in attrs.values()):
             raise ValueError("Invalid presentation attribute")
-        apply_style(style_target(by_id[target][0], target), attrs)
+        apply_style(style_target(by_id[target][0], target, attrs), attrs)
     output.parent.mkdir(parents=True, exist_ok=True)
     ET.ElementTree(root).write(output, encoding="utf-8", xml_declaration=True)
     return {"edited_ids": sorted(patches), "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),

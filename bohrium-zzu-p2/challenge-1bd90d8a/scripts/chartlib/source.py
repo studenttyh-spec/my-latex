@@ -10,7 +10,7 @@ import math
 import os
 
 from .errors import ChartError
-from .util import sha256_bytes, sha256_json
+from .util import normalize_unit, sha256_bytes, sha256_json
 
 
 class Table:
@@ -264,8 +264,8 @@ def _check_error_unit(series, axis):
     error_unit = series[error_axis].get("unit")
     if not unit or not error_unit:
         return
-    unit_label = " ".join(unit.replace("µ", "μ").split())
-    error_label = " ".join(error_unit.replace("µ", "μ").split())
+    unit_label = normalize_unit(unit)
+    error_label = normalize_unit(error_unit)
     if unit_label != error_label:
         raise ChartError(
             "ERROR_UNIT_MISMATCH",
@@ -337,3 +337,104 @@ def resolve_series(spec, base_dir=None):
             "spec": item, "x": x, "y": y, "yerr": yerr, "xerr": xerr,
         })
     return table, results
+
+
+def _find_point(entry, row):
+    for index, record in enumerate(entry["y"]):
+        if record["row"] == row:
+            return index
+    return None
+
+
+def _resolve_comparison_endpoint(endpoint, series_map, where):
+    """Bind one comparison endpoint to an actual plotted observation."""
+    sid = endpoint["series"]
+    row = endpoint["row"]
+    entry = series_map.get(sid)
+    if entry is None:
+        raise ChartError(
+            "COMPARISON_SERIES_MISMATCH",
+            f"{where} references unknown series {sid!r}.",
+            {"location": where, "series": sid,
+             "series_ids": sorted(series_map)},
+        )
+    if entry["spec"].get("visible", True) is False:
+        raise ChartError(
+            "COMPARISON_ENDPOINT_NOT_PLOTTED",
+            f"{where} references hidden series {sid!r}; only plotted "
+            "observations can be annotated.",
+            {"location": where, "series": sid, "row": row},
+        )
+    point_index = _find_point(entry, row)
+    if point_index is None:
+        raise ChartError(
+            "COMPARISON_ENDPOINT_NOT_PLOTTED",
+            f"{where} references {sid!r} physical row {row}, but that series "
+            "does not select that observation.",
+            {"location": where, "series": sid, "row": row,
+             "plotted_rows": [record["row"] for record in entry["y"]]},
+        )
+    xrec = entry["x"][point_index]
+    yrec = entry["y"][point_index]
+    return {
+        "series": sid,
+        "series_name": entry["spec"].get("name"),
+        "row": row,
+        "point_index": point_index,
+        "x": {"field": entry["spec"]["x"]["field"], "row": xrec["row"],
+              "key": xrec["key"], "raw": xrec["raw"], "value": xrec["value"]},
+        "y": {"field": entry["spec"]["y"]["field"], "row": yrec["row"],
+              "key": yrec["key"], "raw": yrec["raw"], "value": yrec["value"]},
+    }
+
+
+def _resolve_comparison_label(label_from, table, where):
+    """Read the literal annotation label from the actual source table."""
+    field = label_from["field"]
+    if field not in table.columns:
+        raise ChartError(
+            "COMPARISON_LABEL_FIELD_NOT_FOUND",
+            f"{where}.field {field!r} is not in the source columns.",
+            {"location": where, "field": field,
+             "columns": list(table.columns)},
+        )
+    row = label_from["row"]
+    if row < 1 or row > table.n_rows:
+        raise ChartError(
+            "COMPARISON_LABEL_ROW_OUT_OF_RANGE",
+            f"{where}.row {row} is outside the source (1..{table.n_rows}).",
+            {"location": where, "row": row, "n_rows": table.n_rows},
+        )
+    raw = table.rows[row - 1].get(field)
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        raise ChartError(
+            "COMPARISON_LABEL_EMPTY",
+            f"{where} source cell {field!r} at physical row {row} is empty; "
+            "the label is taken literally from the source.",
+            {"location": where, "field": field, "row": row},
+        )
+    return {"field": field, "row": row,
+            "raw": "" if raw is None else str(raw), "text": text}
+
+
+def resolve_comparisons(spec, table, resolved):
+    """Bind every comparison endpoint/label to real source observations."""
+    comparisons = spec.get("comparisons")
+    if not comparisons:
+        return []
+    series_map = {entry["spec"]["id"]: entry for entry in resolved}
+    records = []
+    for item in comparisons:
+        cid = item["id"]
+        left = _resolve_comparison_endpoint(
+            item["left"], series_map, f"comparison[{cid}].left")
+        right = _resolve_comparison_endpoint(
+            item["right"], series_map, f"comparison[{cid}].right")
+        label = _resolve_comparison_label(
+            item["label_from"], table, f"comparison[{cid}].label_from")
+        record = {"id": cid, "left": left, "right": right, "label": label}
+        if item.get("y_offset") is not None:
+            record["y_offset"] = float(item["y_offset"])
+        records.append(record)
+    return records

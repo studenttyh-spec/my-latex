@@ -49,6 +49,17 @@ DEFAULT_STYLE = {
     "xtick_rotation": None,
 }
 
+# Optional source-bound comparison annotations. A comparison links two plotted
+# observations and takes its label literally from a source cell; no statistic is
+# ever inferred.
+COMPARISON_KEYS = {"id", "left", "right", "label_from", "y_offset"}
+COMPARISON_ENDPOINT_KEYS = {"series", "row"}
+COMPARISON_LABEL_KEYS = {"field", "row"}
+COMPARISON_FORBIDDEN_KEYS = {
+    "p", "p_value", "pvalue", "stars", "star", "significance", "significant",
+    "threshold", "alpha", "confidence", "confidence_interval", "ci", "test",
+}
+
 # Design-only patch surface for revisions.
 DESIGN_TOP = {"style", "legend", "chart", "axes", "series"}
 CHART_DESIGN = {"title", "subtitle"}
@@ -318,6 +329,102 @@ def validate_legend(legend, series_ids, series_names):
         )
 
 
+def _validate_comparison_endpoint(endpoint, where, series_ids):
+    if not isinstance(endpoint, dict):
+        raise ChartError("COMPARISON_INVALID", f"{where} must be an object.")
+    unknown = set(endpoint) - COMPARISON_ENDPOINT_KEYS
+    if unknown:
+        raise ChartError("COMPARISON_INVALID",
+                         f"{where} has unsupported keys {sorted(unknown)}.",
+                         {"location": where, "keys": sorted(unknown)})
+    sid = endpoint.get("series")
+    if sid not in series_ids:
+        raise ChartError(
+            "COMPARISON_SERIES_MISMATCH",
+            f"{where}.series {sid!r} is not a declared series.",
+            {"location": where, "series": sid,
+             "series_ids": sorted(series_ids)},
+        )
+    row = endpoint.get("row")
+    if isinstance(row, bool) or not isinstance(row, int) or row < 1:
+        raise ChartError(
+            "COMPARISON_INVALID",
+            f"{where}.row must be a 1-based physical row integer.",
+            {"location": where, "row": row},
+        )
+    return sid, row
+
+
+def validate_comparisons(comparisons, series_ids):
+    """Structural validation of source-bound comparison annotations."""
+    if comparisons is None:
+        return set()
+    if not isinstance(comparisons, list) or not comparisons:
+        raise ChartError("COMPARISON_INVALID",
+                         "'comparisons' must be a non-empty list when present.")
+    ids = set()
+    for index, item in enumerate(comparisons):
+        where = f"comparisons[{index}]"
+        if not isinstance(item, dict):
+            raise ChartError("COMPARISON_INVALID", f"{where} must be an object.")
+        forbidden = set(item) & COMPARISON_FORBIDDEN_KEYS
+        if forbidden:
+            raise ChartError(
+                "COMPARISON_INFERENCE_FORBIDDEN",
+                f"{where} declares {sorted(forbidden)}; comparison annotations "
+                "take their label literally from the source and never infer "
+                "p-values, stars or a significance threshold.",
+                {"location": where, "keys": sorted(forbidden)},
+            )
+        unknown = set(item) - COMPARISON_KEYS
+        if unknown:
+            raise ChartError("COMPARISON_INVALID",
+                             f"{where} has unsupported keys {sorted(unknown)}.",
+                             {"location": where, "keys": sorted(unknown)})
+        cid = item.get("id")
+        if not isinstance(cid, str) or not cid.strip():
+            raise ChartError("COMPARISON_INVALID", f"{where}.id must be a string.")
+        if cid in ids:
+            raise ChartError("COMPARISON_INVALID",
+                             f"Duplicate comparison id {cid!r}.")
+        ids.add(cid)
+        for side in ("left", "right"):
+            if side not in item:
+                raise ChartError("COMPARISON_INVALID",
+                                 f"{where}.{side} is required.",
+                                 {"location": where})
+            _validate_comparison_endpoint(item[side], f"{where}.{side}", series_ids)
+        label_from = item.get("label_from")
+        if not isinstance(label_from, dict):
+            raise ChartError("COMPARISON_INVALID",
+                             f"{where}.label_from must be an object.",
+                             {"location": where})
+        unknown = set(label_from) - COMPARISON_LABEL_KEYS
+        if unknown:
+            raise ChartError("COMPARISON_INVALID",
+                             f"{where}.label_from has unsupported keys "
+                             f"{sorted(unknown)}.", {"location": where})
+        field = label_from.get("field")
+        if not isinstance(field, str) or not field.strip():
+            raise ChartError("COMPARISON_INVALID",
+                             f"{where}.label_from.field must be a name.",
+                             {"location": where})
+        row = label_from.get("row")
+        if isinstance(row, bool) or not isinstance(row, int) or row < 1:
+            raise ChartError(
+                "COMPARISON_INVALID",
+                f"{where}.label_from.row must be a 1-based physical row integer.",
+                {"location": where, "row": row},
+            )
+        if item.get("y_offset") is not None and (
+                isinstance(item["y_offset"], bool)
+                or not isinstance(item["y_offset"], (int, float))):
+            raise ChartError("COMPARISON_INVALID",
+                             f"{where}.y_offset must be numeric.",
+                             {"location": where})
+    return ids
+
+
 def effective_style(spec):
     style = copy.deepcopy(DEFAULT_STYLE)
     user = spec.get("style") or {}
@@ -376,6 +483,7 @@ def validate_spec(spec):
     ids, _names = _validate_series(series)
     validate_axes(spec.get("axes"))
     validate_legend(spec.get("legend"), ids, _names)
+    validate_comparisons(spec.get("comparisons"), ids)
     effective_style(spec)
     semantics = spec.get("error_semantics")
     if semantics is not None and not isinstance(semantics, dict):

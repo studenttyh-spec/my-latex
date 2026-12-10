@@ -14,6 +14,7 @@ resolved from the declared source at render time.
 | `series` | yes | non-empty list |
 | `axes` | no | `x` / `y` presentation and scale |
 | `legend` | no | explicit one-to-one key |
+| `comparisons` | no | source-bound comparison annotations (see below) |
 | `error_semantics` | no | `yerr: "provided" \| "required"` |
 | `style` | no | layout/export controls |
 
@@ -106,6 +107,43 @@ If entries are present they must reference real series exactly once
 (`LEGEND_SERIES_MISMATCH` / `LEGEND_INCOMPLETE`) and their symbol must match the
 series symbol. Omitting entries auto-generates them and records a warning.
 
+## comparisons (optional, source-bound)
+
+An optional list of comparison annotations. Each item links **two plotted
+observations** and takes its **label literally from a source cell**. It never
+computes or infers a statistic.
+
+```json
+"comparisons": [
+  {
+    "id": "c1",
+    "left":  {"series": "s_a", "row": 1},
+    "right": {"series": "s_b", "row": 1},
+    "label_from": {"field": "comparison_label", "row": 1},
+    "y_offset": 0.06
+  }
+]
+```
+
+| key | required | meaning |
+|-|-|-|
+| `id` | yes | unique annotation id (used for the SVG `gid`) |
+| `left`, `right` | yes | `{series, row}`; `series` must be a declared, **plotted** series and `row` is the **1-based physical row** of an observation that series selects |
+| `label_from` | yes | `{field, row}` naming the source column and 1-based physical row of the literal label text |
+| `y_offset` | no | bracket clearance as a fraction of the y data span (linear) or a multiplicative factor for log y; defaults to a small clearance |
+
+- The label is copied verbatim from the source cell (`COMPARISON_LABEL_EMPTY` if
+  the cell is blank). No p-values, stars or significance thresholds are ever
+  inferred; declaring such keys fails with `COMPARISON_INFERENCE_FORBIDDEN`.
+- Endpoints that name an unknown series or a row the series does not plot fail
+  with `COMPARISON_SERIES_MISMATCH` / `COMPARISON_ENDPOINT_NOT_PLOTTED`.
+- Rendering draws an editable bracket plus native text anchored to the actual
+  plotted coordinates, **including grouped-bar offsets**, and records endpoint
+  and label provenance in `result.json`, `binding.json` and the embedded SVG
+  `<metadata id="source-value-binding">` block.
+- Specs without `comparisons` are unchanged; the key is not patchable by a
+  design-only revision.
+
 ## style
 
 `font_family` (list), `font_size`, `figure_width_in`, `figure_height_in`, `dpi`,
@@ -127,7 +165,7 @@ compared; a difference fails with `VALUE_INVARIANT_VIOLATION`.
 
 ## Error codes
 
-- `AXIS_UNIT_MISMATCH`: explicit units disagree on a shared numeric axis, or a design revision changes a declared axis unit while keeping the values. Normalize data before plotting.
+- `AXIS_UNIT_MISMATCH`: explicit units disagree on a shared numeric axis, or a design revision changes a declared axis unit while keeping the values. Unit equality normalizes micro-prefix glyph variants (`µ`/`μ`) and explicit multiplication glyphs (`·`, `⋅`, `×`, `*`) to whitespace, then collapses whitespace; letter case and real scales are preserved, so `uOhm cm` == `uOhm·cm` but `m` != `M`. Normalize genuinely different data units before plotting.
 
 `SPEC_UNREADABLE`, `SPEC_INVALID_JSON`, `SPEC_INVALID`,
 `CHART_TYPE_UNSUPPORTED`, `SOURCE_NOT_FOUND`, `SOURCE_HASH_MISMATCH`,
@@ -140,6 +178,9 @@ compared; a difference fails with `VALUE_INVARIANT_VIOLATION`.
 `CHANNEL_INVALID`, `CHANNEL_EXPECTED_INVALID`, `SERIES_INVALID`,
 `SERIES_SYMBOL_INVALID`, `SERIES_CHANNEL_MISSING`, `AXES_INVALID`,
 `LOG_NONPOSITIVE`, `LEGEND_INVALID`, `LEGEND_SERIES_MISMATCH`,
-`LEGEND_INCOMPLETE`, `PATCH_INVALID`, `PATCH_FORBIDDEN_FIELD`,
+`LEGEND_INCOMPLETE`, `COMPARISON_INVALID`, `COMPARISON_SERIES_MISMATCH`,
+`COMPARISON_ENDPOINT_NOT_PLOTTED`, `COMPARISON_LABEL_FIELD_NOT_FOUND`,
+`COMPARISON_LABEL_ROW_OUT_OF_RANGE`, `COMPARISON_LABEL_EMPTY`,
+`COMPARISON_INFERENCE_FORBIDDEN`, `PATCH_INVALID`, `PATCH_FORBIDDEN_FIELD`,
 `VALUE_INVARIANT_VIOLATION`, `EXPORT_CHECK_FAILED`, `MATPLOTLIB_MISSING`,
 `NO_CHART_SPEC`, `UNEXPECTED_ERROR`.

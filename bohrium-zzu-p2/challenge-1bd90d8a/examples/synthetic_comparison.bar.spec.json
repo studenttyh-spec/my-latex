@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "case_id": "example-comparison",
+  "chart": {
+    "type": "bar",
+    "title": "Synthetic grouped response with source-bound comparison labels",
+    "subtitle": "Bracket labels are copied literally from comparison_label; no significance is inferred."
+  },
+  "source": {
+    "kind": "csv",
+    "path": "synthetic_comparison.csv",
+    "origin": "Synthetic illustrative data created for this Skill; not a real measurement."
+  },
+  "series": [
+    {
+      "id": "s_a",
+      "name": "Synthetic treatment A",
+      "symbol": "circle",
+      "color": "#3b6ea5",
+      "marker": "o",
+      "linestyle": "None",
+      "x": {"field": "phase", "rows": [1, 2], "type": "category"},
+      "y": {"field": "response_a", "rows": [1, 2], "type": "number", "unit": "a.u."}
+    },
+    {
+      "id": "s_b",
+      "name": "Synthetic treatment B",
+      "symbol": "square",
+      "color": "#a5643b",
+      "marker": "s",
+      "linestyle": "None",
+      "x": {"field": "phase", "rows": [1, 2], "type": "category"},
+      "y": {"field": "response_b", "rows": [1, 2], "type": "number", "unit": "a.u."}
+    }
+  ],
+  "axes": {
+    "x": {"scale": "linear", "label": {"text": "Synthetic phase"}},
+    "y": {"scale": "linear", "label": {"text": "Response", "unit": "a.u."}}
+  },
+  "legend": {
+    "show": true,
+    "position": "upper left",
+    "entries": [
+      {"series": "s_a", "label": "Synthetic treatment A", "symbol": "circle"},
+      {"series": "s_b", "label": "Synthetic treatment B", "symbol": "square"}
+    ]
+  },
+  "comparisons": [
+    {
+      "id": "c1",
+      "left": {"series": "s_a", "row": 1},
+      "right": {"series": "s_b", "row": 1},
+      "label_from": {"field": "comparison_label", "row": 1}
+    },
+    {
+      "id": "c2",
+      "left": {"series": "s_a", "row": 2},
+      "right": {"series": "s_b", "row": 2},
+      "label_from": {"field": "comparison_label", "row": 2}
+    }
+  ],
+  "style": {
+    "figure_width_in": 6.2,
+    "figure_height_in": 4.2,
+    "dpi": 300,
+    "grid": true,
+    "formats": ["svg", "png", "pdf"]
+  }
+}
