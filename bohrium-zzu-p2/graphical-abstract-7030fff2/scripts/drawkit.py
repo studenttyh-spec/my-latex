@@ -1027,22 +1027,33 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res = {key: values.get(key, aliases.get(key)) for key in contract}
     for key in ("editable_source", "export_svg", "export_png", "export_pdf"):
         res.setdefault(key, values.get(key))
-    missing = [key for key in contract if res[key] is None]
-    if missing:
-        notes = (notes or []) + ["Unfilled contract fields: " + ", ".join(missing)]
-        if status == "ok":
-            status = "partial"
+    # Assemble every generated value before judging completeness, so a contract
+    # that explicitly names status/case_id/summary/validation/change_record/...
+    # is served from the real value instead of being misreported as unfilled.
+    # Existing aliases and older contracts are preserved; the contract's own
+    # description strings are never copied into output values.
     res["case_id"] = case_id if case_id is not None else (
         case.get("case_id") or case.get("id") or "")
     res["status"] = status
     res.setdefault("summary", values.get("summary", ""))
+    if res.get("summary") is None:
+        res["summary"] = ""
     res["sources"] = values.get("sources", case.get("sources", []))
     res["uncertainty"] = values.get("uncertainty", [])
     res["change_record"] = values.get("change_record", [])
     res["validation"] = validation or {}
     res["artifacts"] = values.get("artifacts", {})
-    res["partial_notes"] = notes or []
     res["contract_keys_present"] = sorted(contract.keys())
+    # Only genuinely unfilled declared fields (unknown keys that received no
+    # value) keep the run partial; the generated fields above now hold concrete
+    # values and are therefore considered filled.
+    res["partial_notes"] = notes or []
+    missing = [key for key in contract if res.get(key) is None]
+    if missing:
+        notes = (notes or []) + ["Unfilled contract fields: " + ", ".join(missing)]
+        if res["status"] == "ok":
+            res["status"] = "partial"
+    res["partial_notes"] = notes or []
     return res
 
 

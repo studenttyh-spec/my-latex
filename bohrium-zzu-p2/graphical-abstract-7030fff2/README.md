@@ -54,7 +54,11 @@ illustrative demo data. It must not be cited as a real result.
 
 `build_result` preserves **all** case `output_contract` keys, adds `case_id`, and
 records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
-`artifacts`, `partial_notes`. No contract key or value is fabricated.
+`artifacts`, `partial_notes`. No contract key or value is fabricated. All
+generated values are assembled first, so a contract that explicitly lists
+`case_id`/`status`/`summary`/`validation`/`change_record` is served the real
+value (never the contract's description text); `partial` is reserved for declared
+fields that genuinely have no value.
 
 ## Source and encoding QA (v3)
 
