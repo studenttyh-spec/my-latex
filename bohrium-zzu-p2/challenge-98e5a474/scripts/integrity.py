@@ -322,12 +322,14 @@ def compare_graph_to_svg(spec, svg_text, expected_edges=None):
             continue
         s_owner = _owner(boxes, info["start"])
         e_owner = _owner(boxes, info["end"])
-        if s_owner == e.get("to") and e_owner == e.get("from"):
-            route = "reversed"
-        elif s_owner != e.get("from") or e_owner != e.get("to"):
-            route = "misrouted"
-        else:
+        declared_endpoints = e.get("from"), e.get("to")
+        drawn_endpoints = s_owner, e_owner
+        if drawn_endpoints == declared_endpoints:
             route = "ok"
+        elif drawn_endpoints == declared_endpoints[::-1]:
+            route = "reversed"
+        else:
+            route = "misrouted"
         routing.append({"edge": eid, "declared": "%s->%s" % (e.get("from"), e.get("to")),
                         "drawn": "%s->%s" % (s_owner, e_owner), "route": route})
         if route == "reversed":

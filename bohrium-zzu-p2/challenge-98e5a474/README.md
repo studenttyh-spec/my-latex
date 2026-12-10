@@ -57,8 +57,17 @@ py -3 scripts/drawkit.py inspect original.svg        # discover ids
 #              {"id":"node-N3","attrs":{"fill":"#fde68a"}}]
 py -3 scripts/drawkit.py edit original.svg edits.json edited.svg
 ```
+Feed the editor a unique XML `id` from `inspect`. The real SVG `id`/attributes
+are distinct from metadata such as `data-id`/`data-fill`; the editor matches the
+exact attribute name, never a `data-` lookalike. Both `"..."` and `'...'`
+attribute quote styles are accepted. A duplicate id is refused and reported as
+`partial` (`ambiguous duplicate id`) rather than changing an arbitrary object.
 Only targeted ids change; all other elements, ids, classes and metadata are
 byte-preserved.
+
+When a fallback renderer (e.g. PyMuPDF) is used, some SVG marker/arrowhead
+features can render differently: inspect each rendered arrow in the PNG/PDF
+against the editable SVG before treating the preview as complete.
 
 ## Example (explicitly a SYNTHETIC demo)
 

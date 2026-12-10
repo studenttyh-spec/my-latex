@@ -123,13 +123,13 @@ def main(argv=None):
             "uncertainty": []}
 
     if args.source_svg and args.edits:
-        with open(args.source_svg, "r", encoding="utf-8") as f:
+        with open(args.source_svg, "r", encoding="utf-8", newline="") as f:
             src = f.read()
         edits = _load(args.edits)
         if not isinstance(edits, list):
             edits = edits.get("edits", [])
         new_svg, erep = drawkit.edit_svg(src, edits)
-        drawkit._write(out_svg, new_svg)
+        drawkit._write(out_svg, new_svg, newline="")
         wrote_source = True
         if erep["missing"]:
             status = "partial"

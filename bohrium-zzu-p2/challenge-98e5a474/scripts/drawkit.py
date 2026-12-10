@@ -21,6 +21,7 @@ import sys
 import tempfile
 from xml.sax.saxutils import escape
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 VERSION = "1.1.0"
 FLOW = {"activation", "inhibition", "sequence", "transport", "flow",
@@ -600,41 +601,61 @@ def render_svg(spec, extra_meta=None):
 
 
 # ---- selective / source-preserving edit ----------------------------------- #
+_SVG_START_TAG = re.compile(rb"""<(?:[^'">]|"[^"]*"|'[^']*')*>""")
+_SVG_ATTRIBUTE = re.compile(
+    r"""(?P<name>[^\s<>=/]+)\s*=\s*(?P<quote>["'])(?P<value>.*?)(?P=quote)""", re.S
+)
+
+
+def _svg_elements(raw):
+    """Read exact XML attribute names and literal source offsets."""
+    found, stack = [], []
+    parser = expat.ParserCreate("UTF-8")
+
+    def on_start(name, attrs):
+        row = None
+        if "id" in attrs:
+            offset = parser.CurrentByteIndex
+            opening = _SVG_START_TAG.match(raw, offset)
+            row = [name, attrs["id"], opening, None]
+            found.append(row)
+        stack.append(row)
+
+    def on_end(name):
+        row = stack.pop()
+        if row is not None and row[2] is not None and not row[2].group().endswith(b"/>"):
+            closing = parser.CurrentByteIndex
+            if raw[closing:closing + 2] == b"</":
+                row[3] = closing
+
+    parser.StartElementHandler = on_start
+    parser.EndElementHandler = on_end
+    try:
+        parser.Parse(raw, True)
+    except expat.ExpatError as error:
+        raise ValueError(f"Invalid SVG XML: {error}") from error
+    return found
+
+
 def discover_ids(svg):
-    out = []
-    for m in re.finditer(r'<([A-Za-z][\w:-]*)\b([^>]*?)>', svg):
-        mm = re.search(r'\bid="([^"]+)"', m.group(2))
-        if mm:
-            out.append({"tag": m.group(1), "id": mm.group(1)})
-    return out
+    return [{"tag": name, "id": identifier}
+            for name, identifier, opening, close in _svg_elements(svg.encode("utf-8"))]
 
 
 def _find_element(svg, eid):
-    for m in re.finditer(r'<([A-Za-z][\w:-]*)\b([^>]*?)>', svg):
-        attrs = m.group(2)
-        if ('id="%s"' % eid) in attrs or ("id='%s'" % eid) in attrs:
-            tag, start = m.group(1), m.start()
-            if m.group(0).endswith("/>"):
-                return tag, start, m.end(), m.group(0), None
-            depth, pos = 1, m.end()
-            close_tok = "</%s>" % tag
-            open_re = re.compile(r'<%s\b' % re.escape(tag))
-            while True:
-                nxt_close = svg.find(close_tok, pos)
-                if nxt_close < 0:
-                    return None
-                nxt_open = open_re.search(svg, pos)
-                if nxt_open and nxt_open.start() < nxt_close:
-                    end = svg.find(">", nxt_open.start()) + 1
-                    if not svg[nxt_open.start():end].endswith("/>"):
-                        depth += 1
-                    pos = end
-                    continue
-                depth -= 1
-                pos = nxt_close + len(close_tok)
-                if depth == 0:
-                    return tag, start, m.end(), m.group(0), nxt_close
-    return None
+    raw = svg.encode("utf-8")
+    matches = [row for row in _svg_elements(raw) if row[1] == eid]
+    if len(matches) != 1:
+        return None
+    tag, _, opening, close = matches[0]
+    if opening is None:
+        return None
+
+    def offset(byte):
+        return len(raw[:byte].decode("utf-8"))
+
+    return (tag, offset(opening.start()), offset(opening.end()),
+            opening.group().decode("utf-8"), offset(close) if close is not None else None)
 
 
 def replace_text(svg, eid, new_text):
@@ -644,6 +665,7 @@ def replace_text(svg, eid, new_text):
     tag, start, inner_start, open_tag, close = el
     if close is None:
         return svg, False
+    tag = tag.rsplit(":", 1)[-1]
     if tag == "g":
         inner = svg[inner_start:close]
         m = re.search(r'<text\b([^>]*)>', inner)
@@ -673,15 +695,17 @@ def set_attrs(svg, eid, attrs):
         return svg, False
     tag, start, inner_start, open_tag, close = el
     new_open = open_tag
-    for k, v in attrs.items():
-        pat = re.compile(r'\b%s="[^"]*"' % re.escape(k))
-        val = esc(v)
-        if pat.search(new_open):
-            new_open = pat.sub(lambda m: '%s="%s"' % (k, val), new_open)
+    for name, value in attrs.items():
+        existing = next((match for match in _SVG_ATTRIBUTE.finditer(new_open)
+                         if match.group("name") == name), None)
+        encoded = esc(value)
+        if existing is not None:
+            a, b = existing.span("value")
+            new_open = new_open[:a] + encoded + new_open[b:]
         elif new_open.endswith("/>"):
-            new_open = new_open[:-2] + ' %s="%s"/>' % (k, val)
+            new_open = new_open[:-2] + ' %s="%s"/>' % (name, encoded)
         else:
-            new_open = new_open[:-1] + ' %s="%s">' % (k, val)
+            new_open = new_open[:-1] + ' %s="%s">' % (name, encoded)
     return svg[:start] + new_open + svg[inner_start:], True
 
 
@@ -692,7 +716,7 @@ def remove_element(svg, eid):
     tag, start, inner_start, open_tag, close = el
     if close is None:
         return svg[:start] + svg[inner_start:], True
-    return svg[:start] + svg[close + len("</%s>" % tag):], True
+    return svg[:start] + svg[svg.index(">", close) + 1:], True
 
 
 def edit_svg(svg, edits):
@@ -705,13 +729,17 @@ def edit_svg(svg, edits):
         if ed.get("remove"):
             svg, ok = remove_element(svg, eid)
         elif "text" in ed:
-            svg, ok = replace_text(svg, eid, ed["text"])
+            svg, ok = replace_text(svg, ed["id"], ed["text"])
         elif "attrs" in ed:
-            svg, ok = set_attrs(svg, eid, ed["attrs"])
+            svg, ok = set_attrs(svg, ed["id"], ed["attrs"])
         else:
             ok = False
-        (applied if ok else missing).append(
-            eid if ok else {"id": eid, "reason": "element not found/unsupported"})
+        if ok:
+            applied.append(eid)
+        else:
+            matches = sum(row[1] == eid for row in _svg_elements(svg.encode("utf-8")))
+            reason = "ambiguous duplicate id" if matches > 1 else "element not found/unsupported"
+            missing.append({"id": eid, "reason": reason})
     try:
         ET.fromstring(svg)
     except ET.ParseError as error:
@@ -855,15 +883,10 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res = {key: values.get(key, aliases.get(key)) for key in contract}
     for key in ("editable_source", "export_svg", "export_png", "export_pdf"):
         res.setdefault(key, values.get(key))
-    missing = [key for key in contract if res[key] is None]
-    if missing:
-        notes = (notes or []) + ["Unfilled contract fields: " + ", ".join(missing)]
-        if status == "ok":
-            status = "partial"
     res["case_id"] = case_id if case_id is not None else (
         case.get("case_id") or case.get("id") or "")
     res["status"] = status
-    res.setdefault("summary", values.get("summary", ""))
+    res["summary"] = values.get("summary") or ""
     res["sources"] = values.get("sources", case.get("sources", []))
     res["uncertainty"] = values.get("uncertainty", [])
     res["change_record"] = values.get("change_record", [])
@@ -871,15 +894,21 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res["artifacts"] = values.get("artifacts", {})
     res["partial_notes"] = notes or []
     res["contract_keys_present"] = sorted(contract.keys())
+    missing = [key for key in contract if res[key] is None]
+    if missing:
+        res["partial_notes"] = res["partial_notes"] + [
+            "Unfilled contract fields: " + ", ".join(missing)]
+        if status == "ok":
+            res["status"] = "partial"
     return res
 
 
 # ---- CLI ------------------------------------------------------------------ #
-def _write(path, text):
+def _write(path, text, newline=None):
     d = os.path.dirname(os.path.abspath(path))
     if d:
         os.makedirs(d, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline=newline) as f:
         f.write(text)
 
 
@@ -939,14 +968,14 @@ def cmd_render(a):
 
 
 def cmd_edit(a):
-    with open(a.source, "r", encoding="utf-8") as f:
+    with open(a.source, "r", encoding="utf-8", newline="") as f:
         svg = f.read()
     edits = _load(a.edits)
     if not isinstance(edits, list):
         edits = edits.get("edits", [])
     new_svg, rep = edit_svg(svg, edits)
     if not a.dry_run:
-        _write(a.out, new_svg)
+        _write(a.out, new_svg, newline="")
     print(json.dumps({"out": None if a.dry_run else a.out, "edits": rep},
                      ensure_ascii=False, indent=2))
     return 0 if not rep["missing"] else 1

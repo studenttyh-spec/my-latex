@@ -68,6 +68,12 @@ Set `SKILL_DIR` to the directory containing this file, normally `/skills/weekly-
 7. **Selective edit (if required):** inspect ids with
    `python3 "$SKILL_DIR/scripts/drawkit.py" inspect /app/output/diagram.svg`, then apply a JSON
    edit list with `python3 "$SKILL_DIR/scripts/drawkit.py" edit <src.svg> edits.json <out.svg>`.
+   Feed the editor a **unique XML `id`** reported by `inspect`. The actual SVG
+   `id`/attributes are distinct from metadata such as `data-id` or `data-fill`:
+   the editor matches the exact attribute name, never a `data-` lookalike. Both
+   `"..."` and `'...'` attribute quote styles are accepted. If an id occurs more
+   than once, the edit is refused and reported as `partial` with reason
+   `ambiguous duplicate id` instead of silently changing an arbitrary element.
    Only targeted ids change. `run_case.py` verifies this with
    `integrity.check_edit_preservation`: every unrelated id must keep a
    byte-identical subtree, otherwise the result is marked partial and the exact
@@ -134,8 +140,10 @@ label text is real `<text>`; no clipped label; preview inspected; and the
 declared graph matches the produced SVG (nothing dropped, reversed or misrouted).
 
 Always inspect the rendered file: a PNG/PDF from a fallback renderer can omit
-unsupported visual details even when the source parses. Compare each drawn
-arrow and symbol against the editable SVG, and check text clipping and font
-substitution. Repair or mark partial if the inspected preview is incomplete.
+unsupported visual details even when the source parses. When a fallback renderer
+(e.g. PyMuPDF) is used, some SVG marker/arrowhead features render differently;
+inspect each rendered arrow and symbol against the editable SVG, and check text
+clipping and font substitution. Repair or mark partial if the inspected preview
+is incomplete.
 Treat contract descriptions as schema instructions. Fill the actual values
 from this case, and leave unknown values explicitly unresolved.
