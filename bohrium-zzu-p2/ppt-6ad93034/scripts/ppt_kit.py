@@ -11,6 +11,10 @@ What it does:
   * read theme fonts + slide size straight from the pptx zip,
   * build a NEW deck from a template using the real layouts and placeholders
     (theme font / colour / hierarchy inherited, never force-overwritten),
+  * fill any real text placeholder by its exact OOXML clone ``idx`` (the number
+    ``inspect`` reports) through an optional per-slide ``placeholder_text`` list,
+    so a layout's *other* text slot can be populated without adding a
+    non-editable text box,
   * write REAL native PowerPoint speaker notes (notesSlide part),
   * fit a picture into a box without distortion (contain, not stretch),
   * diff two decks slide by slide (text + notes),
@@ -252,6 +256,74 @@ def _requested_text(value):
     return bool(value)
 
 
+def _is_text_value(value):
+    """True for a string or a list/tuple of strings (bullet lines)."""
+    if isinstance(value, str):
+        return True
+    if isinstance(value, (list, tuple)):
+        return all(isinstance(v, str) for v in value)
+    return False
+
+
+def _ph_by_idx(slide, idx):
+    """Return the slide placeholder whose OOXML clone idx == idx, else None."""
+    for ph in slide.placeholders:
+        if ph.placeholder_format.idx == idx:
+            return ph
+    return None
+
+
+def _placeholder_text_specs(page, page_no):
+    """Normalise page["placeholder_text"] into an ordered [(idx, text), ...].
+
+    ``placeholder_text`` is an optional list of exact-slot writes::
+
+        [{"idx": 1, "text": ["left line", "second line"]},
+         {"idx": 2, "text": "right column text"}]
+
+    ``idx`` is the real OOXML clone index reported by ``inspect``; ``text`` is
+    a string or a list of strings for bullets. The caller fails loudly instead
+    of writing an approximate slot when the list or an item is malformed, the
+    ``idx`` is not a non-negative integer, an ``idx`` repeats, or ``text`` is
+    not string-like.
+    """
+    raw = page.get("placeholder_text")
+    if raw is None:
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise BuildError(
+            "page %d: placeholder_text must be a list of "
+            "{\"idx\": <int>, \"text\": <str|[str, ...]>} objects; got %s"
+            % (page_no, type(raw).__name__))
+    specs = []
+    seen = set()
+    for pos, item in enumerate(raw):
+        label = "placeholder_text[%d]" % pos
+        if not isinstance(item, dict):
+            raise BuildError(
+                "page %d: %s must be an object with 'idx' and 'text'; got %s"
+                % (page_no, label, type(item).__name__))
+        idx = item.get("idx")
+        if not _is_index(idx):
+            raise BuildError(
+                "page %d: %s 'idx' must be a non-negative integer (got %r)"
+                % (page_no, label, idx))
+        if "text" not in item:
+            raise BuildError("page %d: %s is missing 'text'" % (page_no, label))
+        text = item["text"]
+        if not _is_text_value(text):
+            raise BuildError(
+                "page %d: %s 'text' must be a string or a list of strings "
+                "(got %r)" % (page_no, label, text))
+        if idx in seen:
+            raise BuildError(
+                "page %d: placeholder_text names idx=%d more than once; each "
+                "exact idx may be written only once" % (page_no, idx))
+        seen.add(idx)
+        specs.append((idx, text))
+    return specs
+
+
 def _resolve_assigned_layout(prs, page, page_no):
     """Validate explicit zero-based indices and return that exact real layout.
 
@@ -299,6 +371,15 @@ def build(template_path, spec, out_path, spec_dir=None):
     subtitle / body that has no matching placeholder on that layout is never
     faked: the slide stays on the assigned layout and the field is reported in
     warnings and in the ``unplaced`` list so the caller can repair the spec.
+
+    A page may also carry an optional ``placeholder_text`` list to write real
+    text placeholders by their exact OOXML clone ``idx`` (as reported by
+    ``inspect``); see ``_placeholder_text_specs``. This is the supported way to
+    populate a layout's *second* text slot without adding a non-editable text
+    box. A malformed entry, a bad/repeated ``idx`` or an ``idx`` that has no
+    text placeholder raises :class:`BuildError` and writes no deck; an ``idx``
+    already written by the legacy title/subtitle/bullets fields is skipped with
+    a warning so no exact slot is double-written.
     """
     prs = open_template(template_path)
     # A template can contain sample pages. Preserve all layouts and masters,
@@ -324,11 +405,13 @@ def build(template_path, spec, out_path, spec_dir=None):
         slide = prs.slides.add_slide(layout)
         filled = []
         unplaced = []
+        used_idx = {}  # exact OOXML placeholder idx -> legacy field that wrote it
         title_ph = _first_ph(slide, ("TITLE", "CENTER_TITLE"))
         if _requested_text(page.get("title")):
             if title_ph is not None:
                 fill_placeholder(title_ph, page["title"], font_size=page.get("title_size"))
                 filled.append("title")
+                used_idx[title_ph.placeholder_format.idx] = "title"
             else:
                 unplaced.append("title")
         sub_ph = _first_ph(slide, ("SUBTITLE",))
@@ -336,6 +419,7 @@ def build(template_path, spec, out_path, spec_dir=None):
             if sub_ph is not None:
                 fill_placeholder(sub_ph, page["subtitle"])
                 filled.append("subtitle")
+                used_idx[sub_ph.placeholder_format.idx] = "subtitle"
             else:
                 unplaced.append("subtitle")
         body_ph = _first_ph(slide, ("BODY", "OBJECT"))
@@ -343,8 +427,31 @@ def build(template_path, spec, out_path, spec_dir=None):
             if body_ph is not None:
                 fill_placeholder(body_ph, page["bullets"])
                 filled.append("body")
+                used_idx[body_ph.placeholder_format.idx] = "body"
             else:
                 unplaced.append("body")
+        for slot_idx, slot_text in _placeholder_text_specs(page, page_no):
+            if slot_idx in used_idx:
+                log["warnings"].append(
+                    "page %d: placeholder_text idx=%d was already written by the "
+                    "legacy %r field; skipped to avoid double-writing that exact "
+                    "slot" % (page_no, slot_idx, used_idx[slot_idx]))
+                continue
+            slot_ph = _ph_by_idx(slide, slot_idx)
+            if slot_ph is None:
+                raise BuildError(
+                    "page %d: placeholder_text idx=%d has no matching placeholder "
+                    "on layout %r (master_index=%s, layout_index=%s); use an idx "
+                    "reported by inspect" % (page_no, slot_idx, layout.name,
+                                             master_index, layout_index))
+            if not slot_ph.has_text_frame:
+                raise BuildError(
+                    "page %d: placeholder_text idx=%d on layout %r is not a text "
+                    "placeholder; only text slots can be filled"
+                    % (page_no, slot_idx, layout.name))
+            fill_placeholder(slot_ph, slot_text)
+            used_idx[slot_idx] = "placeholder_text"
+            filled.append("placeholder_text[%d]" % slot_idx)
         if page.get("picture"):
             p = page["picture"]
             path = p["path"]

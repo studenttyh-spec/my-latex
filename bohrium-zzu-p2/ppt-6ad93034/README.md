@@ -50,6 +50,34 @@ switches layouts or invents text. The exact field and layout appear in
 list); repair the spec or choose a layout that owns the required slot before
 delivering. Pictures and speaker notes are unaffected.
 
+### Fill a specific text slot (`placeholder_text`)
+
+The legacy `bullets` field always writes the **first** BODY/OBJECT placeholder,
+so a layout with two legitimate text slots cannot have both populated by
+`build` alone. Add an optional per-page `placeholder_text` list to write real
+placeholders by the exact OOXML clone `idx` reported by `inspect`:
+
+```json
+{"layout": "content", "master_index": 0, "layout_index": 5,
+ "title": "Result",
+ "placeholder_text": [
+   {"idx": 1, "text": ["Left column point", "second line"]},
+   {"idx": 2, "text": "Right column text"}]}
+```
+
+- `idx` must be a non-negative integer (JSON `true`/`0.0` are rejected) and may
+  appear at most once in the list.
+- `text` must be a string, or a list of strings for bullets.
+- An `idx` with no matching placeholder on the slide, or one that is not a text
+  placeholder, aborts the build with a clear error and writes no deck — the
+  exact slot is never faked with an added text box.
+- An `idx` already written by the legacy `title`/`subtitle`/`bullets` fields is
+  skipped with a warning, so no exact slot is double-written.
+- Theme fonts, native formatting, speaker notes and editable placeholder text
+  are preserved; the page log records each write as `placeholder_text[<idx>]`.
+
+Pages without `placeholder_text` keep the existing legacy behaviour unchanged.
+
 ## Native deck edit (targeted, keeps the original file)
 `py -3 scripts/native_deck.py edit START.pptx EDITS.json OUT.pptx`
 
