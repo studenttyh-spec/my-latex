@@ -16,6 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import drawkit  # noqa: E402
+from value_checks import check_values  # noqa: E402
 
 TOPIC = "graphical_abstract"
 
@@ -40,6 +41,24 @@ def _issue_notes(rep):
         out.append("validation %s: %s%s" % (it.get("code"), it.get("message"),
                                             " [%s]" % ref if ref else ""))
     return out
+
+
+def _merge_checks(report, added):
+    report.setdefault("issues", []).extend(added)
+    report["errors"] = sum(issue["severity"] == "error" for issue in report["issues"])
+    report["warnings"] = len(report["issues"]) - report["errors"]
+    report["ok"] = not report["errors"]
+
+
+def _check_source_values(report, spec, svg, input_dir):
+    if "value_checks" not in spec:
+        return
+    issues = check_values(spec, svg, input_dir)
+    _merge_checks(report, issues)
+    report["value_provenance"] = {
+        "checks": spec["value_checks"],
+        "ok": not issues,
+    }
 
 
 def discover_spec(input_dir, explicit):
@@ -122,6 +141,12 @@ def main(argv=None):
         new_svg, erep = drawkit.edit_svg(src, edits)
         drawkit._write(out_svg, new_svg, newline="")
         wrote_source = True
+        if args.spec:
+            spec = _load(args.spec)
+            _check_source_values(rep, spec, new_svg, args.input)
+            if rep.get("ok") is False:
+                status = "partial"
+                notes.extend(_issue_notes(rep))
         if erep["missing"]:
             status = "partial"
             notes.append("%d edit(s) could not be applied" % len(erep["missing"]))
@@ -144,6 +169,7 @@ def main(argv=None):
         if spec:
             svg, info = drawkit.render_svg(spec)
             rep = drawkit.validate(spec, svg=svg)
+            _check_source_values(rep, spec, svg, args.input)
             drawkit._write(out_svg, svg)
             wrote_source = True
             info["spec_origin"] = origin
@@ -182,8 +208,9 @@ def main(argv=None):
               "export_pdf": artifacts.get("export_pdf"),
               "artifacts": artifacts,
               "summary": args.summary or (
-                  "Built from a validated graph spec" if rep.get("ok")
-                  else "No valid spec / partial build"),
+                  "Edited the supplied SVG" if args.source_svg and args.edits else
+                  "Built from a validated graph spec" if rep.get("ok") else
+                  "No valid spec / partial build"),
               "sources": case.get("sources") or ((spec or {}).get("citations", []) if isinstance(spec, dict) else []),
               "uncertainty": case.get("uncertainty") if isinstance(
                   case.get("uncertainty"), list) else [],

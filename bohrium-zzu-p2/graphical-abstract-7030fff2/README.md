@@ -118,3 +118,16 @@ py -3 scripts/drawkit.py selftest        # original tool self-test (no regressio
 | edge label overlaps both nodes | a wide label in a tight horizontal corridor is wrapped into the gap; if it still cannot fit, `result.json` is `partial` with an actionable note instead of claiming a clean render |
 | removing an edge leaves an orphan arrow/label | each generated edge keeps `id="edge-X"` inside a code-owned `edgegroup-X` parent, so removing `edge-X` also drops its terminal, label and metadata record; an external/legacy SVG without that parent removes only the named element and is reported `partial` (ambiguous ownership) |
 | edit id missing | `drawkit.py inspect <svg>` |
+
+
+## Verification for a one-page abstract
+
+Use the [case runner and spec example](SKILL.md) to check the four-beat
+reading order and declared CSV source cells. For each checked numeric label,
+the runner keeps the original result contract and identifies the element in
+the validation report if the source row or displayed text disagrees. A
+separate geometry check measures the editable SVG routes after drawing.
+The renderer tries clear orthogonal paths around intervening node bounds.
+Review labels and edge crossings at the requested print size in both
+previews. Confirm units, conditions and scientific meaning with the source
+for each element, including elements without a CSV check.

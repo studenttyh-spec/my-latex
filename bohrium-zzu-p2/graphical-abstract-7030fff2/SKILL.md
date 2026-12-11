@@ -39,13 +39,21 @@ decorative illustration.
    fill or outline (an outline counts, not node fills only); generic arrow
    strokes, the canvas background and legend samples do not count, and
    decoration colours need not be declared.
-4. **Write** `/app/work/spec.json`, one `group` per panel.
+4. **Write** `/app/work/spec.json`, one `group` per panel. For a new abstract,
+   bind the four visible story nodes using `story`. Use the requested reading
+   direction and use the result panel as the focus. Where a visible number or
+   unit comes from an input CSV, add a `value_checks` row pointing to its real
+   data row and editable text. The case runner compares both values. For
+   sources without this structure, retain the actual page, table or panel
+   locator and check the text against the source before finishing.
 5. **Validate** and fix:
    `python3 scripts/drawkit.py validate /app/work/spec.json`.
    Static `validate` checks the modeled visual marks: a declared colour that
    appears on no node or panel fill or outline is an error, as is one normalised
    colour mapped to two different meanings. The runtime render then checks the
-   actual rendered SVG; generic arrow strokes and legend samples do not count as
+   actual rendered SVG. It checks declared story order and whether connector
+   geometry reaches its endpoint nodes and stays clear of intervening nodes.
+   Generic arrow strokes and legend samples do not count as
    node/panel colour. When `citations` is present, ID-shaped evidence on
    nodes/edges (e.g. `S1`) must resolve to a declared citation with nonempty
    `text`; free-text anchors such as `"fixtures/source.md, Study design"` are
@@ -84,6 +92,40 @@ decorative illustration.
 }
 ```
 
+## Check story placement and CSV-derived values
+
+Set `story` to the IDs of four distinct editable nodes. The runner checks
+their actual positions in the generated SVG for the declared direction.
+Example with invented material-measurement inputs.
+
+```json
+{
+  "story": {
+    "question": "Q", "method": "M", "result": "R", "conclusion": "C",
+    "direction": "left-to-right"
+  },
+  "value_checks": [
+    {
+      "element_id": "text-R",
+      "token": "49 micrometres",
+      "file": "measurements.csv",
+      "key_column": "condition", "key": "Room",
+      "value_column": "thickness", "unit_column": "unit"
+    }
+  ]
+}
+```
+
+For a vertical abstract, use `"top-to-bottom"`. When the case requires an
+explicit four-panel sequence, set `"require_links": true` in `story` and
+cite the forward connectors between consecutive panels. Here the source contains
+`condition,thickness,unit` with data row `Room,49,micrometres`. Use the
+actual displayed token, source columns, and unique source key. The file is
+relative to the input directory. `text-R` refers to the editable node
+label generated for node R. For a selective edit, pass the value checks in
+`--spec` to check the resulting editable file against the CSV. Use the
+case's original export filenames and record any remaining uncertainty.
+
 ## Honest status
 
 `ok` only with zero validation errors and requested previews. Missing value,
@@ -91,8 +133,10 @@ ambiguous result, encoding/legend mismatch, missing renderer or an unapplied edi
 => `partial` with an explicit note. An edge label too wide for its tight
 horizontal corridor, or a removal whose component ownership cannot be verified
 (external/legacy SVG), is reported as `partial` rather than silently accepted. A
-graphical abstract must never show a fabricated number, significance level,
-citation or condition.
+blocked connector, reversed story order or mismatched checked value yields
+`partial` with the affected element. Move nodes or correct labels using the
+source and re-run. A complete technical check still requires the source and
+preview inspection described above.
 
 ## Quality bar
 

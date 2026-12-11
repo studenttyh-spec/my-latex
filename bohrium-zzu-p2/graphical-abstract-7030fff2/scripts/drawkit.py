@@ -23,7 +23,9 @@ from xml.sax.saxutils import escape, unescape
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
-VERSION = "1.1.0"
+from routing import detour_path, hits_route, path_points, route_detour
+
+VERSION = "1.2.0"
 FLOW = {"activation", "inhibition", "sequence", "transport", "flow",
         "modification", "binding", "causal", "promotion"}
 ALLOWED = FLOW | {"containment", "feedback", "association"}
@@ -480,11 +482,112 @@ def validate(spec, svg=None):
                 if est_width(ln, float(n.get("font_size", 13))) > inner + 1:
                     issues.append(_issue("W_TEXT_OVERFLOW", "warning",
                                          "label may clip", n["id"]))
+    if svg is not None:
+        _check_graph_geometry(spec, svg, issues)
     errs = [i for i in issues if i["severity"] == "error"]
     return {"ok": not errs, "errors": len(errs), "warnings": len(issues) - len(errs),
             "issues": issues,
             "counts": {"nodes": len(nodes), "edges": len(edges),
                        "groups": len(groups), "citations": len(citations)}}
+
+
+def _node_bounds(element):
+    """Read the outer shape of a generated node group."""
+    shape = next((child for child in element
+                  if child.tag.rsplit("}", 1)[-1] in {"rect", "ellipse", "polygon"}), None)
+    if shape is None:
+        return None
+    kind = shape.tag.rsplit("}", 1)[-1]
+    if kind == "rect":
+        return tuple(float(shape.get(key)) for key in ("x", "y", "width", "height"))
+    if kind == "ellipse":
+        cx, cy, rx, ry = (float(shape.get(key)) for key in ("cx", "cy", "rx", "ry"))
+        return cx - rx, cy - ry, 2 * rx, 2 * ry
+    if kind == "polygon":
+        coords = [tuple(map(float, pair.split(","))) for pair in shape.get("points", "").split()]
+        if coords:
+            xs, ys = zip(*coords)
+            return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    return None
+
+
+def _check_graph_geometry(spec, svg, issues):
+    try:
+        elements = {node.get("id"): node for node in ET.fromstring(svg).iter() if node.get("id")}
+    except ET.ParseError:
+        return
+    boxes = {}
+    for node in spec.get("nodes", []):
+        if "id" not in node:
+            continue
+        element = elements.get("node-" + str(node["id"]))
+        if element is not None:
+            box = _node_bounds(element)
+            if box:
+                boxes[node["id"]] = box
+        if node["id"] not in boxes:
+            issues.append(_issue("E_SVG_MISSING_NODE", "error", "Missing editable node", node["id"]))
+
+    def near(box, coordinate):
+        if box is None:
+            return False
+        x, y, w, h = box
+        px, py = coordinate
+        return x - 4 <= px <= x + w + 4 and y - 4 <= py <= y + h + 4
+
+    for edge in spec.get("edges", []):
+        if edge.get("rel") == "containment" and not spec.get("draw_containment"):
+            continue
+        source, target = edge.get("from"), edge.get("to")
+        eid = edge.get("id") or "%s->%s" % (source, target)
+        element = elements.get("edge-" + str(eid))
+        points = path_points(element.get("d")) if element is not None else None
+        if not points:
+            issues.append(_issue("E_SVG_EDGE_GEOMETRY", "error", "Missing or unreadable editable connector", eid))
+            continue
+        if not near(boxes.get(source), points[0]) or not near(boxes.get(target), points[-1]):
+            issues.append(_issue("E_SVG_EDGE_DIRECTION", "error", "Connector misses its declared endpoints", eid))
+        blockers = [nid for nid, box in boxes.items()
+                    if nid not in (source, target) and hits_route(points, box)]
+        if blockers:
+            issues.append(_issue("E_SVG_BLOCKED_EDGE", "error",
+                                 "Connector intersects " + ", ".join(map(str, blockers)), eid))
+
+    if "story" not in spec:
+        return
+    story = spec["story"]
+    if not isinstance(story, dict):
+        issues.append(_issue("E_STORY_FIELDS", "error", "Story must name the four beats"))
+        return
+    roles = ("question", "method", "result", "conclusion")
+    ids = [story.get(role) for role in roles]
+    if not all(isinstance(nid, str) and nid in boxes for nid in ids) or len(set(ids)) != 4:
+        issues.append(_issue("E_STORY_FIELDS", "error", "Use four distinct, editable nodes for the story roles"))
+        return
+    direction = story.get("direction", "left-to-right")
+    axes = {"left-to-right": 0, "top-to-bottom": 1}
+    if direction not in axes:
+        issues.append(_issue("E_STORY_DIRECTION", "error", "Specify left-to-right or top-to-bottom"))
+        return
+    axis = axes[direction]
+    centers = [boxes[nid][axis] + boxes[nid][axis + 2] / 2 for nid in ids]
+    if any(a >= b for a, b in zip(centers, centers[1:])):
+        issues.append(_issue("E_STORY_ORDER", "error",
+                             "The question, method, result and conclusion are out of the declared reading order"))
+
+
+    if story.get("require_links"):
+        routed = {
+            (edge.get("from"), edge.get("to"))
+            for edge in spec.get("edges", [])
+            if edge.get("rel") in {"sequence", "flow", "causal"}
+            and "edge-" + str(edge.get("id") or "%s->%s" % (edge.get("from"), edge.get("to"))) in elements
+        }
+        for source, target in zip(ids, ids[1:]):
+            if (source, target) not in routed:
+                issues.append(_issue("E_STORY_LINK", "error",
+                                     "Missing forward connector between story panels",
+                                     f"{source}->{target}"))
 
 
 def _anchor(n, side):
@@ -695,6 +798,21 @@ def render_svg(spec, extra_meta=None):
             g["_x"] += dx
             g["_y"] += dy
         maxx, maxy = maxx + dx, maxy + dy
+    routes = {}
+    for edge in edges:
+        a, b = idx[edge["from"]], idx[edge["to"]]
+        if a is b or (edge.get("rel") == "containment" and not spec.get("draw_containment")):
+            continue
+        line, label = _route(a, b)
+        detour = route_detour(a, b, nodes, path_points(line), _anchor,
+                              max(4.0, margin - 12), max(8.0, top - 16))
+        if detour:
+            line, label = detour_path(detour)
+            maxx = max(maxx, max(x for x, _ in detour) + 6)
+            maxy = max(maxy, max(y for _, y in detour) + 6)
+            if edge.get("label"):
+                maxx = max(maxx, label[0] + est_width(edge["label"], 10.5) / 2 + 4)
+        routes[id(edge)] = (line, label, bool(detour))
     items = _legend_items(spec, edges)
     rel_items = [i for i in items if i[0] == "rel"]
     enc_items = [i for i in items if i[0] == "enc"]
@@ -783,8 +901,8 @@ def render_svg(spec, extra_meta=None):
             lab = (x + 35, y - 30)
             ends = (None, None)
         else:
-            d, lab = _route(a, b)
-            ends = (a, b)
+            d, lab, detour = routes[id(e)]
+            ends = (None, None) if detour else (a, b)
         dashattr = ' stroke-dasharray="%s"' % dash if dash else ""
         eid = e.get("id") or "%s->%s" % (e["from"], e["to"])
         drawn_edges.append(eid)
