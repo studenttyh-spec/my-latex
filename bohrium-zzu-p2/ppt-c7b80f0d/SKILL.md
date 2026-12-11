@@ -55,4 +55,14 @@ python3 "$SKILL_DIR/scripts/audit_delivery.py" --case /input/case.json \
   --output /app/output/result.json
 ```
 
+To run the whole loop as one command, `scripts/run_case.py` chains these steps: it builds the deck, renders a genuine PDF (a trusted `--renderer` JSON argv using `{pptx}`/`{pdf}` placeholders, or a locally installed headless LibreOffice with its own temp profile, 90 s, no shell), publishes deck + PDF + evidence and writes the audited `result.json`. Give it the same `--case`, `--template`, `--plan`, `--evidence`, `--source-root`, `--output` (a directory), `--contract-values`, `--artifact-field` and `--figures`. `--deck-name`/`--pdf-name`/`--evidence-name` fix exact artifact names, otherwise safe literal names are inferred from the declared roles. If the renderer is unavailable or a source does not verify, the useable deck and evidence are still published and an honest partial result is written - never a stub preview.
+
+```sh
+python3 "$SKILL_DIR/scripts/run_case.py" --case /input/case.json \
+  --template TEMPLATE --plan /app/work/plan.json --evidence /app/output/evidence_map.json \
+  --source-root /input --output /app/output --contract-values /app/work/contract_values.json \
+  --artifact-field editable_file=deck --artifact-field preview_pdf=pdf \
+  --artifact-field evidence_map=evidence
+```
+
 Repair missing evidence, unsupported claims, wrong layout slots or absent output first; rebuild and render the new deck. Preserve partial files and describe the exact limit if dependencies or source material prevent completion. Use the elapsed-time and tool budget from the actual case.

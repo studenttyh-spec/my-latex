@@ -24,6 +24,14 @@ PowerPoint layouts. See [SKILL.md](SKILL.md) for the Agent workflow and
   filename declared in `output_contract` must survive as the resolved filename,
   even for an aliased field, while descriptive schemas are exempt. It writes case
   fields and a check report, including partial outcomes.
+- `scripts/run_case.py` is the single delivery command that chains the above:
+  build the editable deck, render a genuine PDF (trusted `--renderer` argv or a
+  headless LibreOffice temp profile, 90 s, no shell), publish deck + PDF +
+  evidence, and write the audited `result.json`. `--deck-name`/`--pdf-name`/
+  `--evidence-name` fix exact artifact names or infer safe literals from the
+  `--artifact-field` roles. It never writes a stub preview: when the renderer is
+  missing or a source does not verify, the useable deck and evidence are still
+  published with an honest partial result.
 
 Python 3 with python-pptx is required. PyMuPDF supports source PDF evidence,
 figure crops and preview analysis; the preview auditor can use Poppler
