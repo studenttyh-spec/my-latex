@@ -73,16 +73,37 @@ includes the exact port ids so they are not reported as `W_DUP_TRIPLE`
 Specs that declare no such parallel ports keep their original geometry
 byte-for-byte.
 
+**Reciprocal declared-port edges.** Two edges that run in opposite directions
+between the same node pair (a forward route and its `feedback`/return) are given
+deterministic perpendicular offsets when each direction binds named ports, so
+they no longer retrace the same path and label box. Opposite directions are
+separated by node id order. Single edges, edges without declared ports, and
+same-direction parallel bundles keep their original geometry.
+
 Failures make the run `partial` but **do not discard the diagram**: the editable
 SVG and any PNG/PDF are still written, and the issues are listed in
 `validation.issues` plus a `port_audit` of every resolved endpoint
 (`from_port`, `to_port`, resolved direction, `flow_ok`, `step_order`).
 
-`validate` prints the audit. `run_case.py` also writes it to
-`<output>/validation_report.json` and records the path under
-`artifacts.validation_report`. These are helper evidence, **not** invented
-`output_contract` keys. When ports/steps are used the SVG `<metadata>` records
-them too; a spec that uses neither renders byte-identically to v1.1.
+`validate` prints the audit. `run_case.py` also writes it to the contract's
+declared `validation_report` path (default `<output>/validation_report.json`)
+and records the path under `artifacts.validation_report`. These are helper
+evidence, **not** invented `output_contract` keys. When ports/steps are used the
+SVG `<metadata>` records them too; a spec that uses neither renders
+byte-identically to v1.1.
+
+## Declared output paths
+
+When `output_contract` gives a literal relative name for a recognized role
+(`editable_source`, `export_svg`, `export_png`, `export_pdf`,
+`validation_report`, plus the documented aliases), `run_case.py` honors that
+name exactly, including safe nested subdirectories under `--output`. The
+editable SVG and the export SVG are written to their own declared files; PNG
+and PDF are rendered from the export SVG. Absolute paths, `..` traversal,
+symlink escapes, unsafe names and role-name collisions are rejected (the
+documented default is used instead) and the run is reported `partial`.
+Free-text contract descriptions are not treated as file names. Missing or
+unrecognized declared artifacts are likewise reported honestly as `partial`.
 
 ## Usage
 

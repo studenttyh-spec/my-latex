@@ -533,12 +533,22 @@ def _terminal(kind, color, line):
     return '<g class="edge-terminal" transform="translate(%.1f %.1f) rotate(%.1f)">%s</g>' % (x,y,degrees,glyph)
 
 
-def _route(a, b, parallel_lane=(0.0, 1)):
+def _elbow(start, end, lane, count, bias):
+    """Give each port lane its own orthogonal turn inside the corridor."""
+    span = abs(end - start)
+    lane_spacing = min(16.0, span / (count + 1))
+    bias_shift = min(abs(bias) * 0.5, span / 12.0)
+    shift = lane * lane_spacing + (-bias_shift if bias < 0 else bias_shift)
+    return (start + end) / 2.0 + shift
+
+
+def _route(a, b, parallel_lane=(0.0, 1), bias=0.0):
     ax, ay = a["_x"] + a["_w"] / 2.0, a["_y"] + a["_h"] / 2.0
     bx, by = b["_x"] + b["_w"] / 2.0, b["_y"] + b["_h"] / 2.0
     dx, dy = bx - ax, by - ay
     lane, count = parallel_lane
     horizontal = abs(dx) >= abs(dy)
+    shift = 0.0
     if horizontal:
         s = "right" if dx >= 0 else "left"
         t = "left" if dx >= 0 else "right"
@@ -548,12 +558,17 @@ def _route(a, b, parallel_lane=(0.0, 1)):
             usable_height = max(0.0, min(a["_h"], b["_h"]) - 8.0)
             offset = lane * min(16.0, usable_height / (count - 1))
             sy, ty = sy + offset, ty + offset
-        mx = (sx + tx) / 2.0
+        if bias:
+            limit = max(0.0, min(a["_h"], b["_h"]) / 2.0 - 4.0)
+            shift = max(-limit, min(limit, bias))
+            sy, ty = sy + shift, ty + shift
+        mx = _elbow(sx, tx, lane, count, bias)
         d = "M %.1f %.1f L %.1f %.1f L %.1f %.1f L %.1f %.1f" % (
             sx, sy, mx, sy, mx, ty, tx, ty)
         label_y = (sy + ty) / 2.0
         if count > 1:
-            label_y = max((ay + by) / 2.0, 14.0 + (count - 1) * 8.0) + lane * 16.0
+            label_y = (max((ay + by) / 2.0, 14.0 + (count - 1) * 8.0)
+                       + lane * 16.0 + shift)
         lab = (mx, label_y)
     else:
         s = "bottom" if dy >= 0 else "top"
@@ -564,7 +579,11 @@ def _route(a, b, parallel_lane=(0.0, 1)):
             usable_width = max(0.0, min(a["_w"], b["_w"]) - 8.0)
             offset = lane * min(16.0, usable_width / (count - 1))
             sx, tx = sx + offset, tx + offset
-        my = (sy + ty) / 2.0
+        if bias:
+            limit = max(0.0, min(a["_w"], b["_w"]) / 2.0 - 4.0)
+            shift = max(-limit, min(limit, bias))
+            sx, tx = sx + shift, tx + shift
+        my = _elbow(sy, ty, lane, count, bias)
         d = "M %.1f %.1f L %.1f %.1f L %.1f %.1f L %.1f %.1f" % (
             sx, sy, sx, my, tx, my, tx, ty)
         label_y = my
@@ -614,6 +633,45 @@ def _parallel_lanes(edges):
         for slot, (index, _) in enumerate(declared):
             lanes[index] = slot - (count - 1) / 2.0, count
     return lanes
+
+
+RECIPROCAL_BIAS = 14.0
+
+
+def _reciprocal_biases(edges):
+    """Perpendicular bias for reciprocal declared-port edges.
+
+    Two edges that point in opposite directions between the same node pair drew
+    exactly the same retraced path and label box. When each direction really
+    binds named ports, offset each direction onto its own side of the pair's
+    centreline. Edges without declared ports, single edges and same-direction
+    parallel bundles keep their original geometry.
+    """
+    groups = {}
+    for index, e in enumerate(edges):
+        if e.get("from") == e.get("to"):
+            continue
+        a, b = _hashable(e.get("from")), _hashable(e.get("to"))
+        key = tuple(sorted((a, b), key=repr))
+        groups.setdefault(key, []).append((index, e))
+    biases = {}
+    for members in groups.values():
+        by_dir = {}
+        for index, e in members:
+            direction = (_hashable(e.get("from")), _hashable(e.get("to")))
+            by_dir.setdefault(direction, []).append((index, e))
+        if len(by_dir) != 2:
+            continue
+        directions = sorted(by_dir, key=repr)
+        if not all(any(_declared_ports(e) for _, e in by_dir[d])
+                   for d in directions):
+            continue
+        for slot, direction in enumerate(directions):
+            sign = -1.0 if slot == 0 else 1.0
+            for index, e in by_dir[direction]:
+                if _declared_ports(e):
+                    biases[index] = sign * RECIPROCAL_BIAS
+    return biases
 
 
 def _node_svg(n, group_color=None):
@@ -800,6 +858,7 @@ def render_svg(spec, extra_meta=None):
     routable = [e for e in edges
                 if not (e.get("rel") == "containment" and not show_containment)]
     lanes = _parallel_lanes(routable)
+    reciprocal = _reciprocal_biases(routable)
     for index, e in enumerate(routable):
         rel = e.get("rel", "association")
         kind, color, dash = STYLE.get(rel, STYLE["association"])
@@ -813,7 +872,8 @@ def render_svg(spec, extra_meta=None):
                 x, y - 10, x + 62, y - 34, x + 62, y + 34, x + 2, y + 10)
             lab = (x + 35, y - 30)
         else:
-            d, lab = _route(a, b, lanes.get(index, (0.0, 1)))
+            d, lab = _route(a, b, lanes.get(index, (0.0, 1)),
+                            reciprocal.get(index, 0.0))
         dashattr = ' stroke-dasharray="%s"' % dash if dash else ""
         eid = e.get("id") or "%s->%s" % (e["from"], e["to"])
         drawn_edges.append(eid)

@@ -48,6 +48,11 @@ fitting/statistics, or journal page layout.
    resolved, `flow_ok` is true, and sequence `step_order` is ascending.
 6. **Render/export/result:**
    `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
+   Recognized `output_contract` roles use their literal relative names (safe
+   nested subpaths under `--output` allowed): the editable SVG and export SVG
+   are distinct files, and PNG/PDF/report are written where declared. Unsafe,
+   escaping or colliding names are rejected and reported `partial`; descriptive
+   values are never treated as file names.
 7. **Inspect the real PNG/PDF.** Check arrow direction, branch points, recycle
    arrow, unit names/quantities, and that every numbered step matches the text.
    Use literal quantities/units from the source or omit them; never invent them.
@@ -94,8 +99,14 @@ Enforced when present (each failure is an actionable issue, and the run stays
   direction must follow ascending step order (`E_SEQ_DIRECTION`; equal steps warn).
   Other relations, including `feedback`/recycles, are **not** step-ordered.
 
+Two reciprocal edges between the same nodes (e.g. a forward route and a
+`feedback` return) that both bind named ports are offset deterministically onto
+opposite sides, so they do not retrace one path or overlap labels. Single or
+port-less edges keep their normal geometry.
+
 `validate` returns a `port_audit` object in its report (also written by
-`run_case.py` to `validation_report.json`): every edge endpoint with
+`run_case.py` to the declared `validation_report` path, default
+`validation_report.json`): every edge endpoint with
 `from_port`/`to_port`, the resolved direction, `*_resolved`, `flow_ok` and
 `step_order`. This is evidence only; it is not an `output_contract` key.
 When ports/steps are used, the SVG `<metadata>` also records them; a spec with
