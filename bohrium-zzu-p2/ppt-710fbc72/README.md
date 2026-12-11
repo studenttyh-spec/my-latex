@@ -101,6 +101,22 @@ when mixing multiple source decks; a single `--source` deck is used
 automatically. With more than one source deck, an item without a mapped source
 is skipped and reported instead of guessed.
 
+With exactly one source deck, every native source chart is reconciled by
+identity (resolved source path + one-based slide + native shape id) against the
+successful transfer logs, so a moved or duplicated transfer is still preserved.
+Any source chart without a successful transfer makes the result `partial`,
+unless it is explicitly omitted with a one-based slide, integer shape id(s) and
+a real nonempty reason:
+
+```json
+{"omitted_native_charts": [
+  {"slide": 2, "shape_ids": [5], "reason": "Decorative chart, not part of the claim."}
+]}
+```
+
+Omissions are reported separately in the result and adaptation log. Multi-source
+ambiguity and no-chart decks keep their existing behavior.
+
 ### Output contract
 
 `case["output_contract"]` may be a role -> literal filename mapping, or a list

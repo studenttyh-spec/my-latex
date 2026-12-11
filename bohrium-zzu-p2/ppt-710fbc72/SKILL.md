@@ -87,6 +87,23 @@ chart-plan fields (`source_slide`, `source_shape_id`, `target_slide`,
 path; with more than one `--source` deck an item without a mapped `source` is
 skipped and reported. A single `--source` deck is used automatically.
 
+With exactly one source deck, its native charts are reconciled by identity
+(resolved source path + one-based slide + native shape id) against successful
+transfer logs, so moved or duplicated transfers stay accounted for. A source
+chart with no successful transfer is reported as an actionable `partial`
+reason. If it is intentionally omitted, declare it explicitly:
+
+```json
+{"omitted_native_charts": [
+  {"slide": 2, "shape_ids": [5], "reason": "Decorative chart, not part of the claim."}
+]}
+```
+
+An omission needs a one-based `slide`, one or more integer shape ids and a real
+nonempty `reason`; it is reported separately and never hides a different chart
+or the same slot from another source. Multi-source ambiguity and decks with no
+charts are unchanged.
+
 For a case field with no standard artifact role, put the verified value under
 top-level `plan.contract_values`. For a declared evidence array the runner emits
 real page records. An evidence entry may reference a source file relative to the

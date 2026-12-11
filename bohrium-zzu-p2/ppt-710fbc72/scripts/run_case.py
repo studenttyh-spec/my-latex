@@ -35,13 +35,20 @@ Plan shape (existing fields, passed through unchanged)
 ------------------------------------------------------
 ``{"pages": [{"layout", "master_index", "layout_index", "title",
 "title_size", "subtitle", "bullets", "picture", "notes", "evidence"}, ...],
-"native_charts": [<native_deck.transfer_chart plan>, ...]}``
+"native_charts": [<native_deck.transfer_chart plan>, ...],
+"omitted_native_charts": [{"slide", "shape_ids", "reason"}, ...]}``
 
 ``native_charts`` entries are forwarded to ``native_deck.transfer_chart``.
 An entry may carry an explicit ``source`` (also ``source_deck``/``source_file``)
 path naming which already-mapped source deck it belongs to; if omitted the
 single ``--source`` deck is used. With more than one source deck the entry must
 name its source, otherwise it is reported as unmapped and skipped.
+
+With exactly one source deck, its native charts are reconciled by identity
+(resolved source path, one-based slide, native shape id) against successful
+transfer logs. A moved or duplicated transfer still counts; an unaccounted
+chart becomes an actionable partial reason unless ``omitted_native_charts``
+names that slide/shape pair with a real nonempty ``reason``.
 
 Output contract
 ---------------
@@ -391,6 +398,9 @@ def validate_plan(plan, plan_path):
     charts = plan.get("native_charts")
     if charts is not None and not isinstance(charts, list):
         raise RunError("plan 'native_charts' must be a list when present")
+    omitted = plan.get("omitted_native_charts")
+    if omitted is not None and not isinstance(omitted, list):
+        raise RunError("plan 'omitted_native_charts' must be a list when present")
     warnings = []
     for i, page in enumerate(pages):
         unknown = sorted(set(page) - PLAN_PAGE_KEYS)
@@ -453,6 +463,119 @@ def transfer_native_charts(plan, base, scratch, plan_dir, deck_sources):
             report["error"] = str(ex)
         reports.append(report)
     return current, reports
+
+
+def _resolved_path_key(path):
+    """Stable key for 'the same source file' (resolved, case-normalized)."""
+    try:
+        resolved = os.path.realpath(str(path))
+    except OSError:
+        resolved = str(path)
+    return os.path.normcase(resolved)
+
+
+def _omission_shape_ids(entry):
+    raw = entry.get("shape_ids")
+    if isinstance(raw, (list, tuple)):
+        return list(raw) if all(type(value) is int and value > 0 for value in raw) else []
+    if type(raw) is int:
+        return [raw]
+    single = entry.get("shape_id")
+    if type(single) is int:
+        return [single]
+    return []
+
+
+def _omitted_native_charts(plan, source_charts):
+    """Parse announced omissions: slide + shape ids + a real, nonempty reason.
+
+    An omission only suppresses an actionable loss when it names at least one
+    existing source chart on a one-based slide and carries a nonempty reason.
+    Malformed entries are reported and never hide a chart.
+    """
+    keys, records, issues = set(), [], []
+    existing = {(chart["slide"], chart["shape_id"]) for chart in source_charts}
+    raw = plan.get("omitted_native_charts") or []
+    if not isinstance(raw, list):
+        return keys, records, ["invalid_omitted_native_charts"]
+    for index, entry in enumerate(raw, start=1):
+        if not isinstance(entry, dict):
+            issues.append("invalid_omitted_native_chart:%d" % index)
+            continue
+        slide_no = entry.get("slide")
+        if type(slide_no) is not int:
+            slide_no = entry.get("source_slide")
+        shape_ids = _omission_shape_ids(entry)
+        reason = entry.get("reason")
+        if (type(slide_no) is not int or slide_no < 1 or not shape_ids
+                or not isinstance(reason, str) or not reason.strip()):
+            issues.append("invalid_omitted_native_chart:%d" % index)
+            continue
+        matched = [sid for sid in shape_ids if (slide_no, sid) in existing]
+        if len(matched) != len(shape_ids):
+            issues.append("omitted_native_chart_not_found:%d" % index)
+            continue
+        for sid in matched:
+            keys.add((slide_no, sid))
+        records.append({"slide": slide_no, "shape_ids": matched,
+                        "reason": reason.strip()})
+    return keys, records, issues
+
+
+def chart_accounting(source_deck, chart_reports, plan):
+    """Reconcile one source deck's charts with successful native transfers.
+
+    Identity is (same resolved source path, one-based slide, native shape id).
+    Keying on identity (not on destination position) keeps legitimate moves
+    and duplicate transfers accounted for, while a different source or a
+    same-slot replacement can never credit an unaccounted source chart. Callers
+    use this only when exactly one deck source is known; multi-source ambiguity
+    is deliberately left to the existing path.
+    """
+    source_key = _resolved_path_key(source_deck)
+    inventory_doc = inventory.inspect(str(source_deck))
+    source_charts = []
+    for slide in inventory_doc.get("slides", []):
+        slide_no = slide.get("slide")
+        for chart in slide.get("charts", []):
+            shape_id = chart.get("shape_id")
+            if type(slide_no) is not int or type(shape_id) is not int:
+                continue
+            source_charts.append({
+                "slide": slide_no,
+                "shape_id": shape_id,
+                "chain": chart.get("chain"),
+            })
+
+    transferred = set()
+    for report in chart_reports or []:
+        if report.get("status") != "transferred":
+            continue
+        inner = report.get("report") or {}
+        slide_no = inner.get("source_slide")
+        shape_id = inner.get("source_shape_id")
+        source = report.get("source")
+        if (not source or type(slide_no) is not int
+                or type(shape_id) is not int):
+            continue
+        if _resolved_path_key(source) == source_key:
+            transferred.add((slide_no, shape_id))
+
+    omitted_keys, omitted, omission_issues = _omitted_native_charts(
+        plan, source_charts)
+    unaccounted = [
+        chart for chart in source_charts
+        if (chart["slide"], chart["shape_id"]) not in transferred
+        and (chart["slide"], chart["shape_id"]) not in omitted_keys
+    ]
+    return {
+        "source": str(source_deck),
+        "source_chart_count": len(source_charts),
+        "transferred_chart_count": len(transferred),
+        "omitted": omitted,
+        "unaccounted": unaccounted,
+        "omission_issues": omission_issues,
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -864,10 +987,16 @@ def run(args):
         source_deck = deck_sources[0] if len(deck_sources) == 1 else None
         source_diff = None
         ppt_kit_pres = None
+        chart_accounting_doc = None
         if source_deck is not None:
             source_diff = inventory.diff(str(source_deck), str(final_deck),
                                          target=str(template))
             source_diff["destination"] = names["deck"]
+            # Judge chart preservation by source identity against the real
+            # transfer log, not by the source diff's positional labels: a
+            # moved chart is still preserved, and an unmapped one is a loss.
+            chart_accounting_doc = chart_accounting(
+                source_deck, chart_reports, plan)
             if source_deck.suffix.lower() == ".pptx":
                 try:
                     ppt_kit_pres = ppt_kit.verify_preservation(
@@ -905,6 +1034,7 @@ def run(args):
             "source_deck_diff": source_diff,
             "ppt_kit_preservation": ppt_kit_pres,
             "template_checks": template_checks,
+            "native_chart_accounting": chart_accounting_doc,
             "summary": summary,
             "note": "Assignment is checked along the real slide -> layout -> "
                     "master -> active-theme chain. Source differences are "
@@ -922,6 +1052,8 @@ def run(args):
             "fallbacks": build_log.get("warnings", []),
             "plan_warnings": plan_warnings,
             "native_chart_transfers": chart_reports,
+            "native_chart_omissions": (chart_accounting_doc or {}).get("omitted", []),
+            "native_chart_unaccounted": (chart_accounting_doc or {}).get("unaccounted", []),
             "output_deck": names["deck"],
             "note": "Build log and fallbacks are real. Page evidence/notes are "
                     "actor-supplied; no scientific content was inferred.",
@@ -969,6 +1101,11 @@ def run(args):
         for chart in chart_reports:
             if chart.get("status") != "transferred":
                 issues.append("native_chart_failed:%d" % chart["index"])
+        if chart_accounting_doc is not None:
+            issues.extend(chart_accounting_doc["omission_issues"])
+            for chart in chart_accounting_doc["unaccounted"]:
+                issues.append("native_chart_unaccounted:slide_%d:shape_%d"
+                              % (chart["slide"], chart["shape_id"]))
         preview_required = (args.preview_pdf is not None
                             or "pdf" in requested_roles)
         if preview_required and not artifacts.get("pdf"):
@@ -1026,10 +1163,22 @@ def run(args):
                 uncertainty.append("Unsupported source objects are named, not "
                                    "verified as preserved: %d object(s)."
                                    % len(unsupported))
+        if chart_accounting_doc is not None:
+            omitted = chart_accounting_doc.get("omitted") or []
+            if omitted:
+                uncertainty.append(
+                    "Source native charts were explicitly omitted from the "
+                    "transfer (reported separately): %s."
+                    % ", ".join("slide %s shape %s"
+                                % (row["slide"], ",".join(str(s) for s in row["shape_ids"]))
+                                for row in omitted))
 
         limitations = [
             "Charts are transferred only through native_deck.transfer_chart "
             "(top-level standard charts with one embedded workbook).",
+            "With one source deck, every source chart must be transferred or "
+            "explicitly omitted with a nonempty reason; otherwise the result "
+            "is partial even though the deck is kept.",
             "SmartArt, equations, OLE and other unsupported objects are named, "
             "not verified.",
             "Overflow is a heuristic estimate until a real render is examined.",
@@ -1054,6 +1203,7 @@ def run(args):
                 "path": str(plan_path),
                 "pages": len(plan["pages"]),
                 "native_charts": len(plan.get("native_charts") or []),
+                "omitted_native_charts": len(plan.get("omitted_native_charts") or []),
                 "warnings": plan_warnings,
             },
             "output": {"directory": str(output)},
@@ -1076,6 +1226,9 @@ def run(args):
                                    if c.get("status") == "transferred"),
                 "failures": [c for c in chart_reports
                              if c.get("status") != "transferred"],
+                "source_inventory_checked": chart_accounting_doc is not None,
+                "omitted": (chart_accounting_doc or {}).get("omitted", []),
+                "unaccounted": (chart_accounting_doc or {}).get("unaccounted", []),
             },
             "preview": preview,
             "artifacts": artifacts,
