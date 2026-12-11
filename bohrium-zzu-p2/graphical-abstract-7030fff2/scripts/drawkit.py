@@ -19,8 +19,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 VERSION = "1.1.0"
 FLOW = {"activation", "inhibition", "sequence", "transport", "flow",
@@ -192,17 +193,25 @@ def layout(spec):
         mem = [n for n in nodes if n["id"] in (g.get("nodes") or [])]
         if not mem:
             continue
-        pad, head = 14.0, (24.0 if g.get("label") else 6.0)
+        pad = 14.0
+        label = g.get("label")
         r = g.get("rect")
         if r and len(r) >= 4:
             gx, gy, gw, gh = float(r[0]), float(r[1]), float(r[2]), float(r[3])
         else:
             gx = min(n["_x"] for n in mem) - pad
-            gy = min(n["_y"] for n in mem) - pad - head
             gw = max(n["_x"] + n["_w"] for n in mem) + pad - gx
+        # Wrap the heading to the measured panel width and reserve enough top
+        # band for every wrapped line. A single-line heading keeps the historic
+        # 24px head, so short-label drawings are unchanged.
+        label_lines = wrap_text(label, 11, max(40.0, gw - 16.0)) if label else []
+        head = 6.0 if not label else (24.0 + 13.0 * (len(label_lines) - 1))
+        if not (r and len(r) >= 4):
+            gy = min(n["_y"] for n in mem) - pad - head
             gh = max(n["_y"] + n["_h"] for n in mem) + pad - gy
         gg = dict(g)
-        gg.update({"_x": gx, "_y": gy, "_w": gw, "_h": gh})
+        gg.update({"_x": gx, "_y": gy, "_w": gw, "_h": gh,
+                   "_label_lines": label_lines, "_head": head})
         groups.append(gg)
     return groups, content_w, content_h, y0
 
@@ -535,6 +544,71 @@ def _route(a, b):
     return d, lab
 
 
+def _edge_label_svg(out, label, lab, a=None, b=None):
+    """Draw an edge label, keeping it clear of the flanking node boxes.
+
+    In a tight horizontal corridor a wide label would otherwise spill over both
+    node boxes. Wrap it to the measured gap and stack the lines; when even that
+    cannot fit (gap closed, or one unbreakable token wider than the gap) return
+    False so the caller can record an actionable partial instead of silently
+    claiming a clean render. A single short line keeps the historical drawing.
+    """
+    fits = True
+    if a is not None and b is not None:
+        ax = a["_x"] + a["_w"] / 2.0
+        ay = a["_y"] + a["_h"] / 2.0
+        bx = b["_x"] + b["_w"] / 2.0
+        by = b["_y"] + b["_h"] / 2.0
+        # Only the horizontal corridor can squeeze a label into the flanking
+        # node boxes; a stacked (vertical) route leaves the lane clear.
+        if abs(bx - ax) >= abs(by - ay) and bx != ax:
+            left, right = (a, b) if bx > ax else (b, a)
+            gap = right["_x"] - (left["_x"] + left["_w"])
+            if est_width(label, 10.5) <= gap:
+                _edge_label_one(out, label, lab)
+                return True
+            avail = gap - 7.0
+            if avail >= 16.0:
+                lines = wrap_text(label, 10.5, avail)
+                if len(lines) > 1 and \
+                        max(est_width(x, 10.5) for x in lines) <= avail:
+                    _edge_label_lines(out, lines, lab)
+                    return True
+            # Corridor too tight to place the label clear of both boxes: keep
+            # it visible but tell the caller, so the run is partial rather than
+            # silently claiming a clean render.
+            _edge_label_one(out, label, lab)
+            return False
+    _edge_label_one(out, label, lab)
+    return fits
+
+
+def _edge_label_one(out, label, lab):
+    label_w = est_width(label, 10.5) + 7
+    out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="13" rx="3" '
+               'fill="#ffffff"/>' % (lab[0] - label_w / 2, lab[1] - 14, label_w))
+    out.append('<text class="edge-label" x="%.1f" y="%.1f" font-size="10.5" '
+               'text-anchor="middle" fill="#374151">%s</text>'
+               % (lab[0], lab[1] - 4, esc(label)))
+    return True
+
+
+def _edge_label_lines(out, lines, lab):
+    line_h = 12.5
+    label_w = max(est_width(x, 10.5) for x in lines) + 7
+    top = lab[1] - 4 - (len(lines) - 1) * line_h
+    out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="3" '
+               'fill="#ffffff"/>'
+               % (lab[0] - label_w / 2, top - 10, label_w,
+                  (len(lines) - 1) * line_h + 13))
+    out.append('<text class="edge-label" x="%.1f" y="%.1f" font-size="10.5" '
+               'text-anchor="middle" fill="#374151">' % (lab[0], top))
+    for i, ln in enumerate(lines):
+        out.append('<tspan x="%.1f" dy="%.1f">%s</tspan>'
+                   % (lab[0], 0 if i == 0 else line_h, esc(ln)))
+    out.append('</text>')
+
+
 def _node_svg(n, group_color=None):
     x, y, w, h = n["_x"], n["_y"], n["_w"], n["_h"]
     fill = n.get("fill") or FILL.get(n.get("type", "entity"), "#eef2f7")
@@ -676,14 +750,25 @@ def render_svg(spec, extra_meta=None):
                  % (g["_x"], g["_y"], g["_w"], g["_h"], g.get("fill", "#fbfcfe"),
                     g.get("stroke", "#cbd5e1")))
         if g.get("label"):
-            L.append('<text id="group-label-%s" x="%.1f" y="%.1f" font-size="11" '
-                     'font-weight="bold" fill="#475569">%s</text>'
-                     % (esc(g.get("id", "g")), g["_x"] + 8, g["_y"] + 16,
-                        esc(g["label"])))
+            gid = esc(g.get("id", "g"))
+            lines = g.get("_label_lines") or [str(g["label"])]
+            lx, ly = g["_x"] + 8, g["_y"] + 16
+            if len(lines) <= 1:
+                L.append('<text id="group-label-%s" x="%.1f" y="%.1f" font-size="11" '
+                         'font-weight="bold" fill="#475569">%s</text>'
+                         % (gid, lx, ly, esc(g["label"])))
+            else:
+                L.append('<text id="group-label-%s" x="%.1f" y="%.1f" font-size="11" '
+                         'font-weight="bold" fill="#475569">' % (gid, lx, ly))
+                for i, ln in enumerate(lines):
+                    L.append('<tspan x="%.1f" dy="%.1f">%s</tspan>'
+                             % (lx, 0 if i == 0 else 13, esc(ln)))
+                L.append('</text>')
         L.append('</g>')
     L.append('</g>')
     L.append('<g id="layer-edges">')
     drawn_edges = []
+    label_issues = []
     for e in edges:
         rel = e.get("rel", "association")
         kind, color, dash = STYLE.get(rel, STYLE["association"])
@@ -696,11 +781,19 @@ def render_svg(spec, extra_meta=None):
             d = "M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" % (
                 x, y - 10, x + 62, y - 34, x + 62, y + 34, x + 2, y + 10)
             lab = (x + 35, y - 30)
+            ends = (None, None)
         else:
             d, lab = _route(a, b)
+            ends = (a, b)
         dashattr = ' stroke-dasharray="%s"' % dash if dash else ""
         eid = e.get("id") or "%s->%s" % (e["from"], e["to"])
         drawn_edges.append(eid)
+        # Keep the editable path id="edge-X" but wrap every code-owned visual
+        # for this edge (path, arrow terminal, backing rect, label text) in a
+        # stable identifiable parent. Removing edge-X can then drop the whole
+        # component without touching sibling edges or neighbouring source text.
+        L.append('<g id="edgegroup-%s" class="edge-group" data-edge="%s">'
+                 % (esc(re.sub(r"[^A-Za-z0-9_.-]", "_", eid)), esc(eid)))
         L.append('<path id="edge-%s" class="edge rel-%s" d="%s" fill="none" '
                  'stroke="%s" stroke-width="%.1f"%s data-evidence="%s"><title>%s'
                  '</title></path>'
@@ -709,13 +802,16 @@ def render_svg(spec, extra_meta=None):
                     esc("%s: %s" % (rel, e.get("label", "")))))
         L.append(_terminal(kind, color, d))
         if e.get("label"):
-            label = e["label"]
-            label_w = est_width(label, 10.5) + 7
-            L.append('<rect x="%.1f" y="%.1f" width="%.1f" height="13" rx="3" fill="#ffffff"/>' %
-                     (lab[0] - label_w / 2, lab[1] - 14, label_w))
-            L.append('<text class="edge-label" x="%.1f" y="%.1f" font-size="10.5" '
-                     'text-anchor="middle" fill="#374151">%s</text>' %
-                     (lab[0], lab[1] - 4, esc(label)))
+            if not _edge_label_svg(L, e["label"], lab, ends[0], ends[1]):
+                gap = max(b["_x"] - (a["_x"] + a["_w"]),
+                          a["_x"] - (b["_x"] + b["_w"])) \
+                    if a is not b else 0.0
+                label_issues.append(
+                    "edge '%s' label '%s' does not fit the %.0fpx corridor "
+                    "between '%s' and '%s'; shorten it or give the nodes more "
+                    "horizontal space (label drawn at its default position)"
+                    % (eid, e.get("label"), gap, e.get("from"), e.get("to")))
+        L.append('</g>')
     L.append('</g>')
     L.append('<g id="layer-nodes">')
     gcol = {}
@@ -768,45 +864,67 @@ def render_svg(spec, extra_meta=None):
             "legend_items": len(items), "citations": len(citations),
             "node_ids": [n["id"] for n in nodes],
             "edge_ids": drawn_edges}
+    if label_issues:
+        info["label_issues"] = label_issues
     return "\n".join(L), info
 
 
 # ---- selective / source-preserving edit ----------------------------------- #
+_SVG_START_TAG = re.compile(rb"""<(?:[^'">]|"[^"]*"|'[^']*')*>""")
+_SVG_ATTRIBUTE = re.compile(
+    r"""(?P<name>[^\s<>=/]+)\s*=\s*(?P<quote>["'])(?P<value>.*?)(?P=quote)""", re.S
+)
+
+
+def _svg_elements(raw):
+    """Read exact XML attribute names and literal source offsets."""
+    found, stack = [], []
+    parser = expat.ParserCreate("UTF-8")
+
+    def on_start(name, attrs):
+        row = None
+        if "id" in attrs:
+            offset = parser.CurrentByteIndex
+            opening = _SVG_START_TAG.match(raw, offset)
+            row = [name, attrs["id"], opening, None]
+            found.append(row)
+        stack.append(row)
+
+    def on_end(name):
+        row = stack.pop()
+        if row is not None and row[2] is not None and not row[2].group().endswith(b"/>"):
+            closing = parser.CurrentByteIndex
+            if raw[closing:closing + 2] == b"</":
+                row[3] = closing
+
+    parser.StartElementHandler = on_start
+    parser.EndElementHandler = on_end
+    try:
+        parser.Parse(raw, True)
+    except expat.ExpatError as error:
+        raise ValueError(f"Invalid SVG XML: {error}") from error
+    return found
+
+
 def discover_ids(svg):
-    out = []
-    for m in re.finditer(r'<([A-Za-z][\w:-]*)\b([^>]*?)>', svg):
-        mm = re.search(r'\bid="([^"]+)"', m.group(2))
-        if mm:
-            out.append({"tag": m.group(1), "id": mm.group(1)})
-    return out
+    return [{"tag": name, "id": identifier}
+            for name, identifier, opening, close in _svg_elements(svg.encode("utf-8"))]
 
 
 def _find_element(svg, eid):
-    for m in re.finditer(r'<([A-Za-z][\w:-]*)\b([^>]*?)>', svg):
-        attrs = m.group(2)
-        if ('id="%s"' % eid) in attrs or ("id='%s'" % eid) in attrs:
-            tag, start = m.group(1), m.start()
-            if m.group(0).endswith("/>"):
-                return tag, start, m.end(), m.group(0), None
-            depth, pos = 1, m.end()
-            close_tok = "</%s>" % tag
-            open_re = re.compile(r'<%s\b' % re.escape(tag))
-            while True:
-                nxt_close = svg.find(close_tok, pos)
-                if nxt_close < 0:
-                    return None
-                nxt_open = open_re.search(svg, pos)
-                if nxt_open and nxt_open.start() < nxt_close:
-                    end = svg.find(">", nxt_open.start()) + 1
-                    if not svg[nxt_open.start():end].endswith("/>"):
-                        depth += 1
-                    pos = end
-                    continue
-                depth -= 1
-                pos = nxt_close + len(close_tok)
-                if depth == 0:
-                    return tag, start, m.end(), m.group(0), nxt_close
-    return None
+    raw = svg.encode("utf-8")
+    matches = [row for row in _svg_elements(raw) if row[1] == eid]
+    if len(matches) != 1:
+        return None
+    tag, _, opening, close = matches[0]
+    if opening is None:
+        return None
+
+    def offset(byte):
+        return len(raw[:byte].decode("utf-8"))
+
+    return (tag, offset(opening.start()), offset(opening.end()),
+            opening.group().decode("utf-8"), offset(close) if close is not None else None)
 
 
 def replace_text(svg, eid, new_text):
@@ -816,6 +934,7 @@ def replace_text(svg, eid, new_text):
     tag, start, inner_start, open_tag, close = el
     if close is None:
         return svg, False
+    tag = tag.rsplit(":", 1)[-1]
     if tag == "g":
         inner = svg[inner_start:close]
         m = re.search(r'<text\b([^>]*)>', inner)
@@ -845,37 +964,129 @@ def set_attrs(svg, eid, attrs):
         return svg, False
     tag, start, inner_start, open_tag, close = el
     new_open = open_tag
-    for k, v in attrs.items():
-        pat = re.compile(r'\b%s="[^"]*"' % re.escape(k))
-        val = esc(v)
-        if pat.search(new_open):
-            new_open = pat.sub(lambda m: '%s="%s"' % (k, val), new_open)
+    for name, value in attrs.items():
+        existing = next((match for match in _SVG_ATTRIBUTE.finditer(new_open)
+                         if match.group("name") == name), None)
+        encoded = esc(value)
+        if existing is not None:
+            a, b = existing.span("value")
+            new_open = new_open[:a] + encoded + new_open[b:]
         elif new_open.endswith("/>"):
-            new_open = new_open[:-2] + ' %s="%s"/>' % (k, val)
+            new_open = new_open[:-2] + ' %s="%s"/>' % (name, encoded)
         else:
-            new_open = new_open[:-1] + ' %s="%s">' % (k, val)
+            new_open = new_open[:-1] + ' %s="%s">' % (name, encoded)
     return svg[:start] + new_open + svg[inner_start:], True
 
 
 def remove_element(svg, eid):
-    el = _find_element(svg, eid)
+    # Removing a generated logical edge should drop its whole code-owned
+    # component (path + terminal + label), not leave orphaned siblings. For an
+    # external/legacy SVG without a code-owned parent this stays a single-id
+    # removal, exactly as before.
+    target = _edge_ownership(svg, eid)["group"] or eid
+    el = _find_element(svg, target)
     if not el:
         return svg, False
     tag, start, inner_start, open_tag, close = el
     if close is None:
         return svg[:start] + svg[inner_start:], True
-    return svg[:start] + svg[close + len("</%s>" % tag):], True
+    return svg[:start] + svg[svg.index(">", close) + 1:], True
+
+
+def _edge_ownership(svg, eid):
+    """Classify an editable id for safe component removal.
+
+    Returns a dict with ``group`` (the id of the <g class="edge-group"> that
+    owns a generated edge), ``edge_id`` (the logical edge id whose metadata
+    record may be pruned) and ``code_owned`` (True only when drawkit clearly
+    generated the whole visual component). External/legacy SVGs without those
+    markers yield ``code_owned=False`` so the caller keeps the historical
+    single-element behaviour and reports the ambiguity instead of claiming a
+    component was removed.
+    """
+    result = {"group": None, "edge_id": None, "code_owned": False}
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError:
+        return result
+
+    def is_group(el):
+        cls = (el.get("class") or "").split()
+        return "edge-group" in cls or el.get("data-edge") is not None
+
+    parents, target = {}, None
+    for node in root.iter():
+        for child in node:
+            parents[child] = node
+        if target is None and node.get("id") == eid:
+            target = node
+    if target is None:
+        return result
+    if is_group(target):
+        result.update(group=target.get("id"), edge_id=target.get("data-edge"),
+                      code_owned=True)
+        return result
+    node = target
+    while node in parents:
+        node = parents[node]
+        if is_group(node):
+            result.update(group=node.get("id"), edge_id=node.get("data-edge"),
+                          code_owned=True)
+            break
+    if result["edge_id"] is None:
+        tid = target.get("id") or ""
+        if tid.startswith("edge-"):
+            result["edge_id"] = tid[len("edge-"):]
+    return result
+
+
+def _prune_metadata_edge(svg, edge_id):
+    """Best-effort removal of a stale code-owned edge id from <metadata>.
+
+    Only drawkit's own metadata JSON is touched; absent/foreign metadata is left
+    byte-identical so external SVGs stay intact. Never raises.
+    """
+    m = re.search(r"<metadata>(.*?)</metadata>", svg, re.S)
+    if not m:
+        return svg, False
+    try:
+        raw = unescape(m.group(1), {"&quot;": '"', "&apos;": "'"})
+        meta = json.loads(raw)
+    except (ValueError, TypeError):
+        return svg, False
+    if not isinstance(meta, dict) or meta.get("generator") != "drawkit.py":
+        return svg, False
+    ids = meta.get("edge_ids")
+    if not isinstance(ids, list) or edge_id not in ids:
+        return svg, False
+    meta["edge_ids"] = [x for x in ids if x != edge_id]
+    return svg[:m.start(1)] + esc(json.dumps(meta, ensure_ascii=False)) \
+        + svg[m.end(1):], True
 
 
 def edit_svg(svg, edits):
     applied, missing = [], []
+    components_removed, ambiguous, notes = [], [], []
     for ed in edits or []:
         eid = ed.get("id")
         if not eid:
             missing.append({"id": None, "reason": "edit without id"})
             continue
         if ed.get("remove"):
-            svg, ok = remove_element(svg, eid)
+            own = _edge_ownership(svg, eid)
+            svg, ok = remove_element(svg, own["group"] or eid)
+            if ok:
+                if own["edge_id"]:
+                    svg, _ = _prune_metadata_edge(svg, own["edge_id"])
+                if own["code_owned"]:
+                    components_removed.append(eid)
+                elif own["edge_id"]:
+                    ambiguous.append(eid)
+                    notes.append(
+                        "remove '%s': removed only the matching element; no "
+                        "code-owned edge group was found, so ownership of its "
+                        "terminal/label/metadata record is ambiguous (external/"
+                        "legacy SVG)." % eid)
         elif "text" in ed:
             svg, ok = replace_text(svg, ed["id"], ed["text"])
         elif "attrs" in ed:
@@ -888,8 +1099,14 @@ def edit_svg(svg, edits):
         ET.fromstring(svg)
     except ET.ParseError as error:
         raise ValueError("Edited SVG did not parse: " + str(error)) from error
-    return svg, {"applied": applied, "missing": missing,
-                 "preserved_ids": [d["id"] for d in discover_ids(svg)]}
+    report = {"applied": applied, "missing": missing,
+              "preserved_ids": [d["id"] for d in discover_ids(svg)]}
+    if components_removed:
+        report["components_removed"] = components_removed
+    if ambiguous:
+        report["ambiguous_removals"] = ambiguous
+        report["notes"] = notes
+    return svg, report
 
 
 # ---- exports -------------------------------------------------------------- #
@@ -1058,11 +1275,11 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
 
 
 # ---- CLI ------------------------------------------------------------------ #
-def _write(path, text):
+def _write(path, text, newline=None):
     d = os.path.dirname(os.path.abspath(path))
     if d:
         os.makedirs(d, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline=newline) as f:
         f.write(text)
 
 
@@ -1122,14 +1339,14 @@ def cmd_render(a):
 
 
 def cmd_edit(a):
-    with open(a.source, "r", encoding="utf-8") as f:
+    with open(a.source, "r", encoding="utf-8", newline="") as f:
         svg = f.read()
     edits = _load(a.edits)
     if not isinstance(edits, list):
         edits = edits.get("edits", [])
     new_svg, rep = edit_svg(svg, edits)
     if not a.dry_run:
-        _write(a.out, new_svg)
+        _write(a.out, new_svg, newline="")
     print(json.dumps({"out": None if a.dry_run else a.out, "edits": rep},
                      ensure_ascii=False, indent=2))
     return 0 if not rep["missing"] else 1
@@ -1172,6 +1389,37 @@ def cmd_selftest(a):
     checks["edit_applied"] = "Renamed process" in edited
     checks["edit_preserved"] = all('id="%s"' % x in edited
                                    for x in ("node-A", "node-C", "text-A"))
+    # Removing a generated logical edge drops its whole code-owned component.
+    rm_svg, rrep = edit_svg(back, [{"id": "edge-E2", "remove": True}])
+    checks["edge_group_removed"] = ("edge-E2" not in rm_svg
+                                    and "edgegroup-E2" not in rm_svg)
+    checks["edge_sibling_kept"] = ('id="edge-E1"' in rm_svg
+                                   and 'id="edge-E3"' in rm_svg)
+    checks["edge_text_kept"] = 'id="text-A"' in rm_svg
+    checks["edge_component_reported"] = (
+        rrep.get("components_removed") == ["edge-E2"]
+        and not rrep.get("ambiguous_removals"))
+    checks["edge_metadata_pruned"] = "E2" not in rm_svg
+    # External/legacy SVG: single-id behaviour, ambiguity reported honestly.
+    legacy = ('<svg xmlns="http://www.w3.org/2000/svg">'
+              '<path id="edge-X" d="M 0 0 L 10 0"/></svg>')
+    leg_svg, lrep = edit_svg(legacy, [{"id": "edge-X", "remove": True}])
+    checks["legacy_single_removed"] = 'id="edge-X"' not in leg_svg
+    checks["legacy_ambiguous_reported"] = (
+        lrep.get("ambiguous_removals") == ["edge-X"]
+        and not lrep.get("components_removed"))
+    # A long panel heading wraps to the panel width instead of clipping.
+    long_spec = {"title": "T", "nodes": [
+        {"id": "A", "label": "A", "type": "source"},
+        {"id": "B", "label": "B", "type": "result"}],
+        "groups": [{"id": "P", "nodes": ["A"], "label":
+                    "A very long panel heading that must wrap across several "
+                    "lines inside the measured frame"}]}
+    long_svg, _ = render_svg(long_spec)
+    pstart = long_svg.find('id="group-label-P"')
+    pend = long_svg.find("</text>", pstart)
+    checks["panel_heading_wrapped"] = (
+        pstart >= 0 and long_svg[pstart:pend].count("<tspan") >= 2)
     ok = all(checks.values())
     print(json.dumps({"selftest": "pass" if ok else "fail", "checks": checks,
                       "tmp": tmp, "info": info, "edit_missing": erep["missing"]},

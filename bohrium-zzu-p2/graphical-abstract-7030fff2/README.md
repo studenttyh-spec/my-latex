@@ -114,4 +114,7 @@ py -3 scripts/drawkit.py selftest        # original tool self-test (no regressio
 | wrong reading order | the `sequence` edge chain Q -> M -> R -> C |
 | `status: partial`, no preview | install a renderer; see `exports.notes` |
 | label clipped | raise `wrap`/`min_w` or set `pos` |
+| long panel heading overflows | headings wrap to the measured panel width and the top band grows by one line height per extra row, so only genuinely over-long short labels are redrawn |
+| edge label overlaps both nodes | a wide label in a tight horizontal corridor is wrapped into the gap; if it still cannot fit, `result.json` is `partial` with an actionable note instead of claiming a clean render |
+| removing an edge leaves an orphan arrow/label | each generated edge keeps `id="edge-X"` inside a code-owned `edgegroup-X` parent, so removing `edge-X` also drops its terminal, label and metadata record; an external/legacy SVG without that parent removes only the named element and is reported `partial` (ambiguous ownership) |
 | edit id missing | `drawkit.py inspect <svg>` |

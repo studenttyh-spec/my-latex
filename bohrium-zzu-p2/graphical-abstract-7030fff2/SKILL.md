@@ -57,9 +57,17 @@ decorative illustration.
    `python3 scripts/run_case.py --input /input --output /app/output --work /app/work --spec /app/work/spec.json`
 7. **Inspect the real PNG/PDF** at print scale: reading order is unambiguous, the
    focus panel stands out, all numbers/units match the source, legend matches the
-   encoding, no clipped text, colour still readable in greyscale.
+   encoding, no clipped text, colour still readable in greyscale. Long panel
+   headings wrap to the measured panel width (the top band grows for extra lines)
+   and a long edge label is wrapped into the tight horizontal corridor between
+   its nodes; if it still cannot fit, the run is `partial` with an actionable note.
 8. **Selective edit** to preserve an original layout: `inspect` -> edits JSON ->
-   `edit`.
+   `edit`. Each generated edge keeps its editable path id `edge-X` inside a
+   code-owned `edgegroup-X` parent, so removing `edge-X` also drops that edge's
+   own terminal, backing rect, label and stale metadata record without touching
+   sibling edges or nearby source text. For an external/legacy SVG that lacks
+   that parent the tool removes only the named element and reports the ownership
+   ambiguity instead of claiming a component removal.
 
 ## Spec schema
 
@@ -80,8 +88,11 @@ decorative illustration.
 
 `ok` only with zero validation errors and requested previews. Missing value,
 ambiguous result, encoding/legend mismatch, missing renderer or an unapplied edit
-=> `partial` with an explicit note. A graphical abstract must never show a
-fabricated number, significance level, citation or condition.
+=> `partial` with an explicit note. An edge label too wide for its tight
+horizontal corridor, or a removal whose component ownership cannot be verified
+(external/legacy SVG), is reported as `partial` rather than silently accepted. A
+graphical abstract must never show a fabricated number, significance level,
+citation or condition.
 
 ## Quality bar
 

@@ -114,21 +114,29 @@ def main(argv=None):
     spec = {}
 
     if args.source_svg and args.edits:
-        with open(args.source_svg, "r", encoding="utf-8") as f:
+        with open(args.source_svg, "r", encoding="utf-8", newline="") as f:
             src = f.read()
         edits = _load(args.edits)
         if not isinstance(edits, list):
             edits = edits.get("edits", [])
         new_svg, erep = drawkit.edit_svg(src, edits)
-        drawkit._write(out_svg, new_svg)
+        drawkit._write(out_svg, new_svg, newline="")
         wrote_source = True
         if erep["missing"]:
             status = "partial"
             notes.append("%d edit(s) could not be applied" % len(erep["missing"]))
         info = {"mode": "selective_edit", "applied": erep["applied"],
                 "missing": erep["missing"]}
+        if erep.get("components_removed"):
+            info["components_removed"] = erep["components_removed"]
+        if erep.get("ambiguous_removals"):
+            info["ambiguous_removals"] = erep["ambiguous_removals"]
+            status = "partial" if status == "ok" else status
+            notes.extend(erep.get("notes") or [])
         change.append({"action": "selective_edit", "source": args.source_svg,
-                       "applied": erep["applied"], "missing": erep["missing"]})
+                       "applied": erep["applied"], "missing": erep["missing"],
+                       "components_removed": erep.get("components_removed", []),
+                       "ambiguous_removals": erep.get("ambiguous_removals", [])})
         if not args.no_preview:
             exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
     else:
@@ -139,6 +147,9 @@ def main(argv=None):
             drawkit._write(out_svg, svg)
             wrote_source = True
             info["spec_origin"] = origin
+            if info.get("label_issues"):
+                status = "partial" if status == "ok" else status
+                notes.extend(info["label_issues"])
             if not rep["ok"]:
                 status = "partial"
                 notes.append("validation reported %d error(s)" % rep["errors"])
@@ -149,7 +160,8 @@ def main(argv=None):
                     status = "partial" if status == "ok" else status
                     notes.append("preview/PDF missing; see exports.notes")
             change.append({"action": "render", "spec_origin": origin,
-                           "tool": "drawkit.py", "version": drawkit.VERSION})
+                           "tool": "drawkit.py", "version": drawkit.VERSION,
+                           "label_issues": info.get("label_issues", [])})
         else:
             status = "partial"
             notes.append("No graph spec found: pass --spec with an agent-built "
