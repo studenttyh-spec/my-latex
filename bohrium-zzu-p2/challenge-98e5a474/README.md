@@ -145,3 +145,19 @@ resulting editable SVG with graph nodes, connector endpoints and relation
 classes. A localized edit also reports unrelated SVG changes. Use the report
 to review the actual source and rendered previews. A failed check retains the
 draft SVG and identifies what remains unresolved.
+
+## Connector clearance
+
+The renderer tests each regular connector against intervening node bounds.
+A blocked connector uses another attachment side and searches the available
+orthogonal lanes around the bounds. The same relation ID, direction, style
+and evidence are retained. Geometry from the editable SVG is checked again
+after rendering. Inspect that the PNG and PDF show the same distinct links.
+
+If the fixed layout yields no clear route, the checker reports
+`E_SVG_BLOCKED_EDGE` with the connector and blocking node IDs. Keep the
+eligible artifacts and mark the case as partial. When the task permits,
+space the nodes further apart and rerun the case to clear the issue.
+Node bounds are conservative for nonrectangular shapes. This is a
+node-clearance check. Review relation-to-relation crossings and label
+placement in the actual preview.

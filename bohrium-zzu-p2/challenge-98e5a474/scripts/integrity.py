@@ -33,6 +33,7 @@ from xml.etree import ElementTree as ET
 import json
 import os
 import re
+from routing import hits_route, path_points
 import sys
 
 VERSION = "2.0.0"
@@ -291,7 +292,10 @@ def compare_graph_to_svg(spec, svg_text, expected_edges=None):
     svg_edges = {}
     for m in _EDGE_PATH.finditer(svg_text):
         start, end = _edge_endpoints(m.group(3))
-        svg_edges[m.group(1)] = {"rel": m.group(2), "start": start, "end": end}
+        svg_edges[m.group(1)] = {
+            "rel": m.group(2), "start": start, "end": end,
+            "points": path_points(m.group(3)),
+        }
 
     skip = set() if spec.get("draw_containment") else {"containment"}
     declared = {}
@@ -330,8 +334,24 @@ def compare_graph_to_svg(spec, svg_text, expected_edges=None):
             route = "reversed"
         else:
             route = "misrouted"
-        routing.append({"edge": eid, "declared": "%s->%s" % (e.get("from"), e.get("to")),
-                        "drawn": "%s->%s" % (s_owner, e_owner), "route": route})
+        points = info["points"]
+        blockers = sorted(
+            node for node, box in boxes.items()
+            if box and node not in declared_endpoints and points and hits_route(points, box)
+        )
+        if blockers:
+            errors.append(_issue("E_SVG_BLOCKED_EDGE", "error", eid,
+                                 "connector intersects node(s): " + ", ".join(blockers)))
+            if route == "ok":
+                route = "blocked"
+        elif points is None:
+            errors.append(_issue("E_SVG_ROUTE_UNVERIFIED", "error", eid,
+                                 "connector path geometry could not be inspected"))
+            if route == "ok":
+                route = "unverified"
+        routing.append({"edge": eid, "declared": "%s->%s" % declared_endpoints,
+                        "drawn": "%s->%s" % drawn_endpoints, "route": route,
+                        "blocking_nodes": blockers})
         if route == "reversed":
             errors.append(_issue(
                 "E_SVG_REVERSED_EDGE", "error", eid,

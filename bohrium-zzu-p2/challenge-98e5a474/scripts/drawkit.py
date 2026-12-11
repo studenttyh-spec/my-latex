@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+from routing import detour_path, path_points, route_detour
 import shutil
 import subprocess
 import sys
@@ -452,6 +453,21 @@ def render_svg(spec, extra_meta=None):
             g["_x"] += dx
             g["_y"] += dy
         maxx, maxy = maxx + dx, maxy + dy
+    routes = {}
+    for edge in edges:
+        a, b = idx[edge["from"]], idx[edge["to"]]
+        if a is b or (edge.get("rel") == "containment" and not spec.get("draw_containment")):
+            continue
+        line, label = _route(a, b)
+        detour = route_detour(a, b, nodes, path_points(line), _anchor,
+                              max(4.0, margin - 12), max(8.0, top - 16))
+        if detour:
+            line, label = detour_path(detour)
+            maxx = max(maxx, max(x for x, _ in detour) + 6)
+            maxy = max(maxy, max(y for _, y in detour) + 6)
+        if edge.get("label"):
+            maxx = max(maxx, label[0] + est_width(edge["label"], 10.5) / 2 + 4)
+        routes[id(edge)] = line, label
     items = _legend_items(spec, edges)
     rel_items = [i for i in items if i[0] == "rel"]
     enc_items = [i for i in items if i[0] == "enc"]
@@ -528,7 +544,7 @@ def render_svg(spec, extra_meta=None):
                 x, y - 10, x + 62, y - 34, x + 62, y + 34, x + 2, y + 10)
             lab = (x + 35, y - 30)
         else:
-            d, lab = _route(a, b)
+            d, lab = routes[id(e)]
         dashattr = ' stroke-dasharray="%s"' % dash if dash else ""
         eid = e.get("id") or "%s->%s" % (e["from"], e["to"])
         drawn_edges.append(eid)
