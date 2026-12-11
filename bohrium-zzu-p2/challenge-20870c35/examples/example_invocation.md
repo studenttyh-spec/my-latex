@@ -1,29 +1,26 @@
-# Example invocation (SAFE synthetic, illustrative output only)
+# Synthetic materials-measurement example
 
-Uses the Windows launcher `py -3`. Outputs go to a temp work dir, not the package.
+Use a fresh working directory. The generator writes the made-up source PDF,
+template and JSON inputs. The Skill reads those inputs from disk.
 
-```bat
-set PKG=%CD%
-set WORK=%TEMP%\pptorg-demo
-mkdir %WORK%
-
-REM 1) Validate the organization plan (audience / duration / slide budget):
-py -3 "%PKG%\scripts\ppt_kit.py" check-plan "%PKG%\fixtures\org_plan.json"
-
-REM 2) Validate the page evidence map (every page has claim + source):
-py -3 "%PKG%\scripts\ppt_kit.py" check-evidence "%PKG%\fixtures\evidence_map.json"
-
-REM 3) Make a stand-in template and build the deck in the planned page order:
-py -3 -c "from pptx import Presentation; Presentation().save(r'%WORK%\tpl.pptx')"
-py -3 "%PKG%\scripts\ppt_kit.py" build --template "%WORK%\tpl.pptx" --spec "%WORK%\spec.json" --out "%WORK%\deck.pptx"
-
-REM 4) Render for visual inspection (if LibreOffice is present):
-soffice --headless --convert-to pdf --outdir "%WORK%" "%WORK%\deck.pptx"
+```bash
+SKILL_DIR="$PWD"
+WORK="$(mktemp -d)"
+python3 "$SKILL_DIR/examples/make_demo.py" "$WORK"
+python3 "$SKILL_DIR/scripts/run_case.py" \
+  --case "$WORK/case.json" --template "$WORK/template.pptx" \
+  --plan "$WORK/plan.json" --evidence "$WORK/evidence.json" \
+  --spec "$WORK/spec.json" --source-root "$WORK" --output "$WORK/output" \
+  --artifact-field presentation=deck --artifact-field preview=pdf \
+  --artifact-field outline=plan --artifact-field citations=evidence
 ```
 
-Expected (illustrative, **not** a formal case result):
-- `check-plan` -> `{"ok": true, "problems": []}` for the fixture plan.
-- `check-evidence` -> `{"ok": true, "problems": []}` for the fixture map.
-- `build` respects the 5-page budget and writes native notes per page.
+With the dependencies and renderer installed, open `output/review.pptx`,
+`output/review.pdf` and `output/result.json`. The synthetic deck has two
+editable slides, native notes, and one verified source page per slide.
+The result records the available artifact paths and the measured preview order.
 
-The fixture is fabricated for testing and must not be presented as a real result.
+On Windows, use `py -3` for Python. To use an installed alternative to
+LibreOffice, pass `--renderer` with trusted JSON command arguments containing
+`{pptx}` and `{pdf}`. See `run_case.py --help` for the complete CLI.
+
