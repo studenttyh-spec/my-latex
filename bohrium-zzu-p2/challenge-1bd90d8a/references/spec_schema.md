@@ -93,7 +93,9 @@ Exactly one of `rows`, `keys`, `all_rows` is required. `keys` requires
 ```
 
 - `scale` ∈ `linear`, `log`. Log axes append `[log]` to the label and reject
-  non-positive values (`LOG_NONPOSITIVE`).
+  non-positive central values (`LOG_NONPOSITIVE`) and any observed error interval
+  with a non-positive endpoint (`LOG_ERROR_INTERVAL_NONPOSITIVE`), which
+  Matplotlib would otherwise silently clip.
 - Category x axes use the category order of first appearance as tick positions.
 
 ## legend
@@ -177,7 +179,8 @@ compared; a difference fails with `VALUE_INVARIANT_VIOLATION`.
 `ERROR_REQUIRED_MISSING`, `ERROR_INFERENCE_FORBIDDEN`, `CHANNEL_SELECTOR_INVALID`,
 `CHANNEL_INVALID`, `CHANNEL_EXPECTED_INVALID`, `SERIES_INVALID`,
 `SERIES_SYMBOL_INVALID`, `SERIES_CHANNEL_MISSING`, `AXES_INVALID`,
-`LOG_NONPOSITIVE`, `LEGEND_INVALID`, `LEGEND_SERIES_MISMATCH`,
+`LOG_NONPOSITIVE`, `LOG_ERROR_INTERVAL_NONPOSITIVE`, `LEGEND_INVALID`,
+`LEGEND_SERIES_MISMATCH`,
 `LEGEND_INCOMPLETE`, `COMPARISON_INVALID`, `COMPARISON_SERIES_MISMATCH`,
 `COMPARISON_ENDPOINT_NOT_PLOTTED`, `COMPARISON_LABEL_FIELD_NOT_FOUND`,
 `COMPARISON_LABEL_ROW_OUT_OF_RANGE`, `COMPARISON_LABEL_EMPTY`,

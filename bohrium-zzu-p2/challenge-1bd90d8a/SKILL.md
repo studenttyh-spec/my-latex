@@ -135,7 +135,12 @@ The renderer rejects, without writing a figure:
 - legend/series mismatch or incomplete legend (`LEGEND_SERIES_MISMATCH`,
   `LEGEND_INCOMPLETE`);
 - any attempt to infer errors (`infer: true` → `ERROR_INFERENCE_FORBIDDEN`);
-- log scale over non-positive data (`LOG_NONPOSITIVE`);
+- log scale over non-positive central data (`LOG_NONPOSITIVE`);
+- an observed error interval on a log axis whose endpoint is non-positive
+  (`LOG_ERROR_INTERVAL_NONPOSITIVE`), e.g. an observation of `1` with an error of
+  `2` reaching `-1`. Matplotlib silently clips such an endpoint, so the renderer
+  validates every plotted series' intervals on both log axes before exporting and
+  never clips or converts an uncertainty;
 - a comparison endpoint/label that names an unknown series, a row the series
   does not plot, a missing source field/row, or an empty label
   (`COMPARISON_SERIES_MISMATCH`, `COMPARISON_ENDPOINT_NOT_PLOTTED`,

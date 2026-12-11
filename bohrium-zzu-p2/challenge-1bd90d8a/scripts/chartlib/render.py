@@ -36,6 +36,82 @@ def _log_check(scale, values, axis):
             )
 
 
+def _log_error_interval_check(scale, observations, errors, axis, series_id):
+    """Reject a log-axis error interval whose endpoint is non-positive.
+
+    Errors are explicit, symmetric magnitudes, so the observed interval is
+    ``observation ± error``. Matplotlib silently drops (clips) a non-positive
+    log endpoint, leaving an interval that still looks plausible. This check
+    fails closed before any figure exists; it never converts, clips or infers
+    an uncertainty.
+    """
+    if scale != "log" or errors is None:
+        return
+    for observation, error in zip(observations, errors):
+        center = observation["value"]
+        magnitude = error["value"]
+        lower = center - magnitude
+        upper = center + magnitude
+        if lower <= 0 or upper <= 0:
+            raise ChartError(
+                "LOG_ERROR_INTERVAL_NONPOSITIVE",
+                f"axes.{axis} is log but series {series_id!r} observation "
+                f"{center!r} ± {magnitude!r} at physical row "
+                f"{observation['row']} spans a non-positive endpoint "
+                f"({lower!r} to {upper!r}); a log error interval must stay "
+                "positive. Supply a source-verified positive interval or use a "
+                "linear axis; uncertainty is never clipped or converted.",
+                {
+                    "axis": axis,
+                    "series": series_id,
+                    "row": observation["row"],
+                    "observation": center,
+                    "error": magnitude,
+                    "lower": lower,
+                    "upper": upper,
+                },
+            )
+
+
+def validate_log_axes(spec, resolved):
+    """Central-value and error-interval checks for every logarithmic axis.
+
+    Runs before any figure exists so a non-positive log endpoint can never be
+    silently clipped by Matplotlib. Central values are checked for all resolved
+    series (preserving ``LOG_NONPOSITIVE``); error intervals are checked for
+    actually plotted (visible) series only. No value is converted or inferred.
+    """
+    axes = spec.get("axes") or {}
+    x_axis = axes.get("x") or {}
+    y_axis = axes.get("y") or {}
+
+    if x_axis.get("scale") == "log":
+        for entry in resolved:
+            if entry["spec"]["x"].get("type", "number") == "category":
+                raise ChartError(
+                    "AXES_INVALID",
+                    "axes.x cannot be log for a categorical x channel.",
+                )
+    x_numeric = []
+    for entry in resolved:
+        if entry["spec"]["x"].get("type", "number") == "number":
+            x_numeric.extend(record["value"] for record in entry["x"])
+    y_numeric = [record["value"] for entry in resolved for record in entry["y"]]
+    _log_check(x_axis.get("scale", "linear"), x_numeric, "x")
+    _log_check(y_axis.get("scale", "linear"), y_numeric, "y")
+
+    x_scale = x_axis.get("scale", "linear")
+    y_scale = y_axis.get("scale", "linear")
+    for entry in resolved:
+        if entry["spec"].get("visible", True) is False:
+            continue
+        series_id = entry["spec"]["id"]
+        _log_error_interval_check(
+            x_scale, entry["x"], entry["xerr"], "x", series_id)
+        _log_error_interval_check(
+            y_scale, entry["y"], entry["yerr"], "y", series_id)
+
+
 def _build_bindings(resolved):
     bindings = []
     series_summary = []
@@ -175,21 +251,9 @@ def render_chart(spec, base_dir=None, out_dir=".", formats=None,
     chart_type = "line" if spec["chart"]["type"] == "errorbar" \
         else spec["chart"]["type"]
 
-    # Log-scale checks happen before any figure is created.
-    if x_axis.get("scale") == "log":
-        for entry in resolved:
-            if entry["spec"]["x"].get("type", "number") == "category":
-                raise ChartError(
-                    "AXES_INVALID",
-                    "axes.x cannot be log for a categorical x channel.",
-                )
-    x_numeric = []
-    for entry in resolved:
-        if entry["spec"]["x"].get("type", "number") == "number":
-            x_numeric.extend(record["value"] for record in entry["x"])
-    y_numeric = [record["value"] for entry in resolved for record in entry["y"]]
-    _log_check(x_axis.get("scale", "linear"), x_numeric, "x")
-    _log_check(y_axis.get("scale", "linear"), y_numeric, "y")
+    # Log-scale checks (central values and observed error intervals) happen
+    # before any figure is created.
+    validate_log_axes(spec, resolved)
 
     try:
         import matplotlib

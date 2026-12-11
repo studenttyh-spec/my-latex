@@ -22,7 +22,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from chartlib.errors import ChartError
-from chartlib.render import render_chart
+from chartlib.render import render_chart, validate_log_axes
 from chartlib.result import (
     SKILL_NAME,
     SKILL_VERSION,
@@ -208,6 +208,7 @@ def cmd_validate(args):
         _validate_spec_and_units(spec)
         base_dir = _base_dir_for(args.spec, spec)
         table, resolved = resolve_series(spec, base_dir)
+        validate_log_axes(spec, resolved)
         comparisons = resolve_comparisons(spec, table, resolved)
         counts = [
             {"series": entry["spec"]["id"], "n_points": len(entry["y"]),

@@ -117,6 +117,16 @@ source hash, the process exits non-zero and writes a `result.json` with
 valid. Unsupported chart types are rejected with a pointer to
 `references/extension_guide.md` rather than silently approximated.
 
+**Log-axis error intervals.** For every actually plotted series, `validate`,
+`render`, `revise` and `run-case` check the observed `observation ± error`
+interval on each logarithmic axis before any artifact is produced. A
+non-positive endpoint (for example an observation of `1` with a symmetric error
+of `2`, reaching `-1`) fails closed with `LOG_ERROR_INTERVAL_NONPOSITIVE` and
+reports the axis, series, 1-based physical row, observation and error. Matplotlib
+would otherwise silently clip that endpoint; the tool never clips or converts an
+uncertainty. The existing `LOG_NONPOSITIVE` central-value check and the
+no-error, linear-axis and valid logarithmic controls are unchanged.
+
 ## Revision guarantees
 
 `revise` loads the real starting spec, applies only allow-listed design fields,
