@@ -85,3 +85,20 @@ records `status`, `sources`, `uncertainty`, `change_record`, `validation`,
 | edit id missing | `drawkit.py inspect <svg>` |
 | edit id duplicated (`ambiguous duplicate id`) | make ids unique; target left unchanged |
 | edit changed the wrong element | ids/attrs match exact names only, never `data-*` substrings |
+
+
+## Remove an editable connector
+
+Generated connectors have a stable editable path ID such as `edge-E`.
+To delete that connector, pass `{"id": "edge-E", "remove": true}` in the
+edits list and run the selective edit workflow with the supplied SVG.
+When the source records ownership of the connector's group, the edit
+removes its line, terminal glyph, label, label background and edge
+metadata. Other SVG elements retain their original content. Export a
+fresh PNG and PDF from the edited file and review both against the request.
+
+With a legacy or external SVG lacking recorded ownership, the edit
+removes only the specified element. The result is `partial` and lists
+the ambiguous removal. Inspect the original file for independently named
+terminal or label elements before editing those IDs. The edit report
+lists applied, missing and verified whole-connector removals.

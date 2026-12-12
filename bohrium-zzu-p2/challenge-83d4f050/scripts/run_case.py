@@ -30,6 +30,20 @@ def _read(path):
         return f.read()
 
 
+def _same_path(first, second):
+    """True when two paths resolve to one file (aliases, symlinks, hardlinks)."""
+    try:
+        if os.path.normcase(os.path.realpath(first)) == \
+                os.path.normcase(os.path.realpath(second)):
+            return True
+    except OSError:
+        pass
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return False
+
+
 def discover_spec(input_dir, explicit):
     if explicit:
         return _load(explicit), "explicit --spec"
@@ -100,25 +114,47 @@ def main(argv=None):
     status, change = "ok", []
     wrote_source = False
     spec = {}
+    edit_report = None
 
-    if args.source_svg and args.edits:
-        with open(args.source_svg, "r", encoding="utf-8", newline="") as f:
-            src = f.read()
-        edits = _load(args.edits)
-        if not isinstance(edits, list):
-            edits = edits.get("edits", [])
-        new_svg, erep = drawkit.edit_svg(src, edits)
-        drawkit._write(out_svg, new_svg, newline="")
-        wrote_source = True
-        if erep["missing"]:
+    if bool(args.source_svg) != bool(args.edits):
+        status = "partial"
+        notes.append("Supply both the editable source SVG and its edits JSON.")
+    elif args.source_svg and args.edits:
+        if _same_path(args.source_svg, out_svg):
             status = "partial"
-            notes.append("%d edit(s) could not be applied" % len(erep["missing"]))
-        info = {"mode": "selective_edit", "applied": erep["applied"],
-                "missing": erep["missing"]}
-        change.append({"action": "selective_edit", "source": args.source_svg,
-                       "applied": erep["applied"], "missing": erep["missing"]})
-        if not args.no_preview:
-            exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
+            notes.append(
+                "Refusing to overwrite the source SVG in place: --source-svg "
+                "resolves to the requested output SVG (%s). Choose a different "
+                "output path (for example, change --output or --svg-name) so the "
+                "edited SVG does not replace the source, then rerun. The source "
+                "was left unchanged." % out_svg)
+        else:
+            with open(args.source_svg, "r", encoding="utf-8", newline="") as f:
+                src = f.read()
+            edits = _load(args.edits)
+            if not isinstance(edits, list):
+                edits = edits.get("edits", [])
+            new_svg, erep = drawkit.edit_svg(src, edits)
+            drawkit._write(out_svg, new_svg, newline="")
+            wrote_source = True
+            if erep["missing"]:
+                status = "partial"
+                notes.extend("Edit %s: %s" % (row.get("id"), row.get("reason")) for row in erep["missing"])
+            ambiguous = erep.get("ambiguous_removals", [])
+            if ambiguous:
+                status = "partial"
+                notes.extend(erep.get("notes") or [
+                    "Only the matching element was removed for: " + ", ".join(ambiguous)])
+            edit_report = {
+                "applied": erep["applied"], "missing": erep["missing"],
+                "components_removed": erep.get("components_removed", []),
+                "ambiguous_removals": ambiguous,
+            }
+            info = {"mode": "selective_edit", **edit_report}
+            rep = {"ok": status == "ok", "edit": edit_report}
+            change.append({"action": "selective_edit", "source": args.source_svg, **edit_report})
+            if not args.no_preview:
+                exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
     else:
         spec, origin = discover_spec(args.input, args.spec)
         if spec:
@@ -157,15 +193,21 @@ def main(argv=None):
               "export_pdf": artifacts.get("export_pdf"),
               "artifacts": artifacts,
               "summary": args.summary or (
-                  "Built from a validated graph spec" if rep.get("ok")
-                  else "No valid spec / partial build"),
+                  "Applied the requested edits to the supplied SVG" if rep.get("ok") and edit_report else
+                  "Editable SVG with unresolved edits" if edit_report else
+                  "Built from a validated graph spec" if rep.get("ok") else
+                  "No valid spec / partial build"),
               "sources": case.get("sources") or ((spec or {}).get("citations", []) if isinstance(spec, dict) else []),
               "uncertainty": case.get("uncertainty") if isinstance(
                   case.get("uncertainty"), list) else [],
               "change_record": change}
+    if edit_report is not None:
+        values["edit_report"] = edit_report
     result = drawkit.build_result(case_path if os.path.isfile(case_path) else None,
                                   values, status=status, validation=rep,
                                   notes=notes, case_id=case_id)
+    if edit_report is not None:
+        result["edit_report"] = edit_report
     status = result["status"]
     result_path = os.path.join(args.output, "result.json")
     drawkit._write(result_path, json.dumps(result, ensure_ascii=False, indent=2))

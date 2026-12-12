@@ -19,11 +19,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 FLOW = {"activation", "inhibition", "sequence", "transport", "flow",
         "modification", "binding", "causal", "promotion"}
 ALLOWED = FLOW | {"containment", "feedback", "association"}
@@ -529,6 +530,8 @@ def render_svg(spec, extra_meta=None):
         dashattr = ' stroke-dasharray="%s"' % dash if dash else ""
         eid = e.get("id") or "%s->%s" % (e["from"], e["to"])
         drawn_edges.append(eid)
+        L.append('<g id="edgegroup-%s" class="edge-group" data-edge="%s">'
+                 % (esc(quote(str(eid), safe="")), esc(eid)))
         L.append('<path id="edge-%s" class="edge rel-%s" d="%s" fill="none" '
                  'stroke="%s" stroke-width="%.1f"%s data-evidence="%s"><title>%s'
                  '</title></path>'
@@ -544,6 +547,7 @@ def render_svg(spec, extra_meta=None):
             L.append('<text class="edge-label" x="%.1f" y="%.1f" font-size="10.5" '
                      'text-anchor="middle" fill="#374151">%s</text>' %
                      (lab[0], lab[1] - 4, esc(label)))
+        L.append('</g>')
     L.append('</g>')
     L.append('<g id="layer-nodes">')
     gcol = {}
@@ -718,15 +722,69 @@ def remove_element(svg, eid):
     return svg[:start] + svg[svg.index(">", close) + 1:], True
 
 
+def _owned_edge_component(svg, path_id):
+    """Return the whole edge only when the generated SVG's ownership agrees."""
+    if not path_id.startswith("edge-") or not _find_element(svg, path_id):
+        return None
+    edge_id = path_id[len("edge-"):]
+    metadata = re.search(r"<metadata>(.*?)</metadata>", svg, re.S)
+    if metadata is None:
+        return None
+    try:
+        root = ET.fromstring(svg)
+        metadata_nodes = [el for el in root if el.tag.rsplit("}", 1)[-1] == "metadata"]
+        if len(metadata_nodes) != 1:
+            return None
+        meta = json.loads(metadata_nodes[0].text or "")
+    except (ET.ParseError, ValueError):
+        return None
+    if not isinstance(meta, dict) or meta.get("generator") != "drawkit.py":
+        return None
+    edge_ids = meta.get("edge_ids")
+    if not isinstance(edge_ids, list) or edge_ids.count(edge_id) != 1:
+        return None
+    group_id = "edgegroup-" + quote(edge_id, safe="")
+    layers = [el for el in root if el.get("id") == "layer-edges"]
+    if len(layers) != 1:
+        return None
+    groups = [el for el in layers[0] if el.get("id") == group_id]
+    if len(groups) != 1 or not _find_element(svg, group_id):
+        return None
+    group = groups[0]
+    if (group.tag.rsplit("}", 1)[-1] != "g" or group.get("data-edge") != edge_id
+            or "edge-group" not in group.get("class", "").split()):
+        return None
+    child_ids = [el.get("id") for el in group.iter() if el is not group and el.get("id")]
+    if child_ids != [path_id] or not any(
+        el.get("id") == path_id and el.tag.rsplit("}", 1)[-1] == "path" for el in group
+    ):
+        return None
+    meta["edge_ids"] = [item for item in edge_ids if item != edge_id]
+    return group_id, metadata, esc(json.dumps(meta, ensure_ascii=False))
+
+
 def edit_svg(svg, edits):
     applied, missing = [], []
+    components_removed, ambiguous, notes = [], [], []
     for ed in edits or []:
         eid = ed.get("id")
         if not eid:
             missing.append({"id": None, "reason": "edit without id"})
             continue
         if ed.get("remove"):
-            svg, ok = remove_element(svg, eid)
+            owned = _owned_edge_component(svg, eid)
+            if owned:
+                group, match, replacement = owned
+                staged = svg[:match.start(1)] + replacement + svg[match.end(1):]
+                edited, ok = remove_element(staged, group)
+                if ok:
+                    svg = edited
+                    components_removed.append(eid)
+            else:
+                svg, ok = remove_element(svg, eid)
+                if ok and eid.startswith("edge-"):
+                    ambiguous.append(eid)
+                    notes.append("Removed only %s because the connector group ownership could not be verified." % eid)
         elif "text" in ed:
             svg, ok = replace_text(svg, ed["id"], ed["text"])
         elif "attrs" in ed:
@@ -744,7 +802,9 @@ def edit_svg(svg, edits):
     except ET.ParseError as error:
         raise ValueError("Edited SVG did not parse: " + str(error)) from error
     return svg, {"applied": applied, "missing": missing,
-                 "preserved_ids": [d["id"] for d in discover_ids(svg)]}
+                 "preserved_ids": [d["id"] for d in discover_ids(svg)],
+                 "components_removed": components_removed,
+                 "ambiguous_removals": ambiguous, "notes": notes}
 
 
 # ---- exports -------------------------------------------------------------- #
@@ -882,11 +942,6 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res = {key: values.get(key, aliases.get(key)) for key in contract}
     for key in ("editable_source", "export_svg", "export_png", "export_pdf"):
         res.setdefault(key, values.get(key))
-    missing = [key for key in contract if res[key] is None]
-    if missing:
-        notes = (notes or []) + ["Unfilled contract fields: " + ", ".join(missing)]
-        if status == "ok":
-            status = "partial"
     res["case_id"] = case_id if case_id is not None else (
         case.get("case_id") or case.get("id") or "")
     res["status"] = status
@@ -898,6 +953,11 @@ def build_result(case_file, values=None, status="ok", validation=None, notes=Non
     res["artifacts"] = values.get("artifacts", {})
     res["partial_notes"] = notes or []
     res["contract_keys_present"] = sorted(contract.keys())
+    missing = [key for key in contract if res.get(key) is None]
+    if missing:
+        res["partial_notes"] = list(notes or []) + ["Unfilled contract fields: " + ", ".join(missing)]
+        if res["status"] == "ok":
+            res["status"] = "partial"
     return res
 
 
@@ -976,7 +1036,7 @@ def cmd_edit(a):
         _write(a.out, new_svg, newline="")
     print(json.dumps({"out": None if a.dry_run else a.out, "edits": rep},
                      ensure_ascii=False, indent=2))
-    return 0 if not rep["missing"] else 1
+    return 0 if not (rep["missing"] or rep.get("ambiguous_removals")) else 1
 
 
 def cmd_inspect(a):
