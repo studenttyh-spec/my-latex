@@ -1,229 +1,184 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""run_case.py - case.json/task.md -> validated editable SVG + previews + result.json.
+"""Assemble a real case delivery from an agent's evidence and decisions."""
+from pathlib import Path
+from xml.etree import ElementTree as ET
+import argparse, hashlib, json, sys, time, re
+from drawkit import edit_svg, discover_ids, VERSION
+from records import load, save, digest, inspect, evidence, contract_fields, artifact_name, fill
+from figure import render
+import proof
 
-Topic: non-sensitive biological mechanism / pathway. The agent extracts entities,
-interaction semantics, compartment placement and direction from the real case;
-this wrapper only performs the reproducible build/validate/render/export/result
-steps and never invents a pathway when none is supplied.
-"""
-import argparse
-import glob
-import json
-import os
-import sys
+def edits_for(raw,changes,notes):
+    if isinstance(changes,dict): changes=changes['edits']
+    if not changes: notes.append('no edit supplied')
+    for op in changes:
+        if sum(key in op for key in ('remove','text','attrs'))!=1:
+            raise ValueError('one operation per edit, use separate rows for combined changes')
+    new,report=edit_svg(raw,changes)
+    if report['missing'] or report['ambiguous_removals']: notes.append('partial or ambiguous edit; see change_record')
+    if new==raw: notes.append('no source difference after edit')
+    report['operations']=changes
+    before={el['id'] for el in discover_ids(raw)}
+    after={el['id'] for el in discover_ids(new)}
+    report['removed_ids']=sorted(before-after)
+    report['added_ids']=sorted(after-before)
+    return new,report
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import drawkit  # noqa: E402
+def compare_ids(before,after):
+    def items(raw):
+        return {el.get('id'):hashlib.sha256(ET.tostring(el)).hexdigest() for el in ET.fromstring(raw).iter() if el.get('id')}
+    a,b=items(before),items(after)
+    return {'changed_subtrees_including_ancestors':sorted(i for i in a.keys()&b.keys() if a[i]!=b[i]),
+            'unchanged_subtrees':sorted(i for i in a.keys()&b.keys() if a[i]==b[i]),
+            'removed':sorted(a.keys()-b.keys()),'added':sorted(b.keys()-a.keys())}
 
-TOPIC = "biological_mechanism_pathway"
-
-
-def _load(path):
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def _read(path):
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
-
-
-def _same_path(first, second):
-    """True when two paths resolve to one file (aliases, symlinks, hardlinks)."""
-    try:
-        if os.path.normcase(os.path.realpath(first)) == \
-                os.path.normcase(os.path.realpath(second)):
-            return True
-    except OSError:
-        pass
-    try:
-        return os.path.samefile(first, second)
-    except (OSError, ValueError):
-        return False
-
-
-def discover_spec(input_dir, explicit):
-    if explicit:
-        return _load(explicit), "explicit --spec"
-    case_path = os.path.join(input_dir, "case.json")
-    if os.path.isfile(case_path):
-        case = _load(case_path)
-        for key in ("graph_spec", "diagram_spec", "spec", "diagram", "graph"):
-            if isinstance(case.get(key), dict) and case[key].get("nodes"):
-                return case[key], "case.json:%s" % key
-    for p in sorted(glob.glob(os.path.join(input_dir, "*.json"))):
-        if os.path.basename(p) == "case.json":
-            continue
-        try:
-            obj = _load(p)
-        except Exception:
-            continue
-        if isinstance(obj, dict) and obj.get("nodes") and obj.get("edges"):
-            return obj, os.path.basename(p)
-    return None, None
-
-
-def choose_names(case, args):
-    svg, png, pdf = args.svg_name, args.png_name, args.pdf_name
-    for v in (case.get("output_contract") or {}).values():
-        if not isinstance(v, str):
-            continue
-        low = v.lower()
-        if low.endswith(".svg") and not svg:
-            svg = os.path.basename(v)
-        elif low.endswith(".png") and not png:
-            png = os.path.basename(v)
-        elif low.endswith(".pdf") and not pdf:
-            pdf = os.path.basename(v)
-    return svg or "diagram.svg", png or "preview.png", pdf or "preview.pdf"
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description="%s case runner" % TOPIC)
-    ap.add_argument("--input", default="/input")
-    ap.add_argument("--output", default="/app/output")
-    ap.add_argument("--work", default="/app/work")
-    ap.add_argument("--spec", default=None)
-    ap.add_argument("--source-svg", default=None)
-    ap.add_argument("--edits", default=None)
-    ap.add_argument("--svg-name", default=None)
-    ap.add_argument("--png-name", default=None)
-    ap.add_argument("--pdf-name", default=None)
-    ap.add_argument("--dpi", type=int, default=300)
-    ap.add_argument("--no-preview", action="store_true")
-    ap.add_argument("--summary", default=None)
-    args = ap.parse_args(argv)
-
-    os.makedirs(args.output, exist_ok=True)
-    os.makedirs(args.work, exist_ok=True)
-    case_path = os.path.join(args.input, "case.json")
-    task_path = os.path.join(args.input, "task.md")
-    case = _load(case_path) if os.path.isfile(case_path) else {}
-    task_text = _read(task_path) if os.path.isfile(task_path) else ""
-    case_id = case.get("case_id") or case.get("id") or os.path.basename(
-        os.path.abspath(args.input))
-    svg_name, png_name, pdf_name = choose_names(case, args)
-    out_svg = os.path.join(args.output, svg_name)
-    out_png = os.path.join(args.output, png_name)
-    out_pdf = os.path.join(args.output, pdf_name)
-
-    rep, info, exports = {}, {}, {}
-    notes, artifacts = [], {}
-    status, change = "ok", []
-    wrote_source = False
-    spec = {}
-    edit_report = None
-
-    if bool(args.source_svg) != bool(args.edits):
-        status = "partial"
-        notes.append("Supply both the editable source SVG and its edits JSON.")
-    elif args.source_svg and args.edits:
-        if _same_path(args.source_svg, out_svg):
-            status = "partial"
-            notes.append(
-                "Refusing to overwrite the source SVG in place: --source-svg "
-                "resolves to the requested output SVG (%s). Choose a different "
-                "output path (for example, change --output or --svg-name) so the "
-                "edited SVG does not replace the source, then rerun. The source "
-                "was left unchanged." % out_svg)
-        else:
-            with open(args.source_svg, "r", encoding="utf-8", newline="") as f:
-                src = f.read()
-            edits = _load(args.edits)
-            if not isinstance(edits, list):
-                edits = edits.get("edits", [])
-            new_svg, erep = drawkit.edit_svg(src, edits)
-            drawkit._write(out_svg, new_svg, newline="")
-            wrote_source = True
-            if erep["missing"]:
-                status = "partial"
-                notes.extend("Edit %s: %s" % (row.get("id"), row.get("reason")) for row in erep["missing"])
-            ambiguous = erep.get("ambiguous_removals", [])
-            if ambiguous:
-                status = "partial"
-                notes.extend(erep.get("notes") or [
-                    "Only the matching element was removed for: " + ", ".join(ambiguous)])
-            edit_report = {
-                "applied": erep["applied"], "missing": erep["missing"],
-                "components_removed": erep.get("components_removed", []),
-                "ambiguous_removals": ambiguous,
-            }
-            info = {"mode": "selective_edit", **edit_report}
-            rep = {"ok": status == "ok", "edit": edit_report}
-            change.append({"action": "selective_edit", "source": args.source_svg, **edit_report})
-            if not args.no_preview:
-                exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
+def rebuild(s,args,case,work,out,notes,res):
+    src=Path(args.input)
+    fields=contract_fields(case)
+    names={k:artifact_name(k,getattr(args,k+'_name'),fields) for k in ('svg','png','pdf')}
+    paths={k:out/v for k,v in names.items()}
+    if any(Path(path).resolve() in [p.resolve() for p in [*paths.values(),out/'before.svg']] for path in (args.source_svg,args.before) if path):
+        raise ValueError('source must stay separate from generated files')
+    if args.source_svg and args.before: raise ValueError('use --before for redraws or --source-svg for edits')
+    changes=res['change_record']
+    checks=res['compliance_checks']
+    art=res['artifacts']
+    if args.source_svg:
+        before_path=Path(args.source_svg)
+        original=before_path.read_bytes().decode('utf8')
+        checks['original_svg_sha256']=digest(before_path)
+        if not args.edits: raise ValueError('provide --edits for the source copy')
+        if not any(s.get(k) for k in ('nodes','edges','elements')): notes.append('supply --spec mapping source elements to evidence')
+        svg,report=edits_for(original,load(args.edits),notes)
+        changes.append(dict(action='selective_edit',source=str(before_path),**report))
     else:
-        spec, origin = discover_spec(args.input, args.spec)
-        if spec:
-            rep = drawkit.validate(spec)
-            svg, info = drawkit.render_svg(spec)
-            drawkit._write(out_svg, svg)
-            wrote_source = True
-            info["spec_origin"] = origin
-            if not rep["ok"]:
-                status = "partial"
-                notes.append("validation reported %d error(s)" % rep["errors"])
-            if not args.no_preview:
-                exports = drawkit.export_svg(out_svg, out_png, out_pdf, dpi=args.dpi)
-                if not exports.get("png") or not exports.get("pdf"):
-                    status = "partial" if status == "ok" else status
-                    notes.append("preview/PDF missing; see exports.notes")
-            change.append({"action": "render", "spec_origin": origin,
-                           "tool": "drawkit.py", "version": drawkit.VERSION})
+        if not s.get('nodes'): raise ValueError('read original work order; provide an agent-authored graph via --spec')
+        s.setdefault('edges',[])
+        svg,layout=render(s,notes)
+        checks['geometry']=layout
+        changes.append(dict(action='render',version=VERSION,spec='source-map.json',reason=s.get('revision_note','source-grounded drawing')))
+        original=svg
+        if args.before:
+            original=Path(args.before).read_bytes().decode('utf8')
+        if args.edits:
+            svg,report=edits_for(svg,load(args.edits),notes)
+            changes.append(dict(action='selective_edit',**report))
+    if args.source_svg or args.before or args.edits:
+        (out/'before.svg').write_bytes(original.encode('utf8'))
+        art['before']='before.svg'
+        changes.append(dict(action='compare',before_sha256=digest(out/'before.svg'),**compare_ids(original,svg)))
+    target=paths['svg']
+    if target.name=='before.svg': raise ValueError('reserve before.svg for original')
+    target.write_bytes(svg.encode('utf8'))
+    res['editable_source']=res['export_svg']=str(target)
+    art['editable_source']=str(target)
+    checks['svg_sha256']=digest(target)
+    changes[-1]['after_sha256']=checks['svg_sha256']
+    if args.source_svg and digest(before_path)!=checks['original_svg_sha256']: notes.append('input changed during build')
+    def clean(o):
+        if isinstance(o,dict): return {k:clean(v) for k,v in o.items() if not k.startswith('_')}
+        if isinstance(o,list): return [clean(v) for v in o]
+        return o
+    save(out/'source-map.json',clean(s))
+    art['source_map']='source-map.json'
+    sources,content=evidence(src,s,notes)
+    res['sources']=sources
+    res['content_map']=content
+    root=ET.fromstring(svg)
+    ids=[el.get('id') for el in root.iter() if el.get('id')]
+    if len(ids)!=len(set(ids)): notes.append('duplicate SVG id')
+    texts=[el for el in root.iter() if el.tag.split('}')[-1]=='text']
+    checks['svg']=dict(text_objects=len(texts),unique_ids=len(set(ids)),layers=[i for i in ids if i.startswith('layer-')],
+                       font=root.get('font-family'),viewBox=root.get('viewBox'))
+    if not texts: notes.append('no editable text found')
+    for section in ('nodes','edges','groups','elements'):
+        for item in content.get(section,[]):
+            key=item['svg_id']
+            if key not in ids: notes.append('mapped element absent: '+key)
+    if 'geometry' in checks: content['legend']=checks['geometry']['legend']
+    if not args.source_svg and not args.edits:
+        # Real, reversible label edit on a disposable copy; never mutate the original.
+        key='text-'+s['nodes'][0]['id']
+        temp,rep=edit_svg(svg,[{'id':key,'text':'Edit probe'}])
+        if temp==svg or rep['missing']: notes.append('text edit probe failed')
+        checks['edit_probe']={'on_copy':True,'id':key,'verified':temp!=svg and not rep['missing'],
+                              'diff':compare_ids(svg,temp),'final_source_unchanged':digest(target)==checks['svg_sha256']}
+    output=proof.export(target,paths['png'],paths['pdf'],args.dpi or s.get('dpi',300),args.width_px or s.get('width_px'))
+    checks['exports']=output
+    for fmt in ('png','pdf'):
+        file=paths[fmt]
+        if output[fmt].get('exists') and file.is_file():
+            res['export_'+fmt]=str(file)
+            art['export_'+fmt]=str(file)
+            res['export_artifact'][fmt]=str(file)
+        else: notes.append('missing '+fmt)
+    notes.extend(output['issues'])
+    if not output['ok']: notes.append('inspect export diagnostics')
+    if output['pdf'].get('text_extractable') and texts:
+        # Catch silent glyph substitutions which nonblank previews alone cannot detect.
+        import fitz
+        norm=lambda t: re.sub(r'\s+','',t).casefold()
+        with fitz.open(paths['pdf']) as doc:
+            found=norm(doc[0].get_text())
+            labels=[norm(''.join(el.itertext())) for el in texts]
+            absent=[t for t in labels if t and t not in found]
+            checks['pdf_text_check']={'objects':len(labels),'not_found_verbatim':absent[:20]}
+            if absent:
+                output['notes'].append('Check text extraction order and substituted glyphs against PNG and PDF.')
+            if '\ufffd' in found: notes.append('PDF replacement characters: verify font coverage')
+    if args.review:
+        review=load(args.review)
+        if review.get('svg_sha256')!=checks['svg_sha256']:
+            notes.append('review belongs to another SVG; repeat visual inspection')
         else:
-            status = "partial"
-            notes.append("No graph spec found: pass --spec with an agent-built "
-                         "spec (see SKILL.md) or a case JSON graph field. No "
-                         "pathway was invented.")
+            checks['visual_review']=review
+            notes.extend(review.get('unresolved',[]))
+    else: checks['visual_review']='automatic raster checks only; inspect actual labels, directions and clipping'
+    res['summary']=s.get('summary') or s.get('caption') or s.get('title') or 'See content_map and change_record'
 
-    if wrote_source:
-        artifacts.update(editable_source=out_svg, export_svg=out_svg)
-        if not exports.get("png") or not exports.get("pdf"):
-            status = "partial"
-            notes.append("Preview incomplete; see export diagnostics.")
-    if exports.get("png"):
-        artifacts["export_png"] = out_png
-    if exports.get("pdf"):
-        artifacts["export_pdf"] = out_pdf
-    values = {"editable_source": artifacts.get("editable_source"), "export_svg": artifacts.get("export_svg"),
-              "export_png": artifacts.get("export_png"),
-              "export_pdf": artifacts.get("export_pdf"),
-              "artifacts": artifacts,
-              "summary": args.summary or (
-                  "Applied the requested edits to the supplied SVG" if rep.get("ok") and edit_report else
-                  "Editable SVG with unresolved edits" if edit_report else
-                  "Built from a validated graph spec" if rep.get("ok") else
-                  "No valid spec / partial build"),
-              "sources": case.get("sources") or ((spec or {}).get("citations", []) if isinstance(spec, dict) else []),
-              "uncertainty": case.get("uncertainty") if isinstance(
-                  case.get("uncertainty"), list) else [],
-              "change_record": change}
-    if edit_report is not None:
-        values["edit_report"] = edit_report
-    result = drawkit.build_result(case_path if os.path.isfile(case_path) else None,
-                                  values, status=status, validation=rep,
-                                  notes=notes, case_id=case_id)
-    if edit_report is not None:
-        result["edit_report"] = edit_report
-    status = result["status"]
-    result_path = os.path.join(args.output, "result.json")
-    drawkit._write(result_path, json.dumps(result, ensure_ascii=False, indent=2))
-    drawkit._write(os.path.join(args.work, "run_log.json"), json.dumps({
-        "topic": TOPIC, "input": os.path.abspath(args.input),
-        "case_json_found": os.path.isfile(case_path),
-        "task_md_found": os.path.isfile(task_path),
-        "task_chars": len(task_text), "case_id": case_id, "status": status,
-        "notes": notes, "exports": exports, "artifacts": artifacts,
-        "result": result_path}, ensure_ascii=False, indent=2))
-    print(json.dumps({"topic": TOPIC, "status": status, "result": result_path,
-                      "artifacts": artifacts, "validation": rep,
-                      "exports": exports, "notes": notes},
-                     ensure_ascii=False, indent=2))
-    return 0 if status == "ok" else (1 if status == "partial" else 2)
+def run(args):
+    start=time.monotonic()
+    src,out,work=map(Path,(args.input,args.output,args.work))
+    if out.resolve()==src.resolve() or src.resolve() in out.resolve().parents:
+        raise ValueError('choose output outside input')
+    out.mkdir(parents=True,exist_ok=True)
+    work.mkdir(parents=True,exist_ok=True)
+    if args.inspect:
+        print(json.dumps(inspect(src,work),ensure_ascii=False,indent=1))
+        return 0
+    notes=[]
+    case,s={},{}
+    res=dict(case_id=None,status='partial',editable_source=None,export_artifact={},content_map={},compliance_checks={},
+             exceptions=[],change_record=[],sources=[],uncertainty=[],artifacts={},summary='No complete drawing')
+    try:
+        case=load(src/'case.json')
+        if not isinstance(case,dict): raise ValueError('case must be an object')
+        res['case_id']=case.get('case_id',case.get('id'))
+        if res['case_id'] is None: notes.append('missing input case_id')
+        workorder=src/'artifacts'/'figure-workorder.json'
+        res['compliance_checks']['input_sha256']={str(x.relative_to(src)):digest(x) for x in
+            (src/'case.json',src/'task.md',workorder,src/'figure-workorder.json') if x.is_file()}
+        s=load(args.spec) if args.spec else (case.get('graph_spec') or case.get('diagram_spec') or {})
+        if not isinstance(s,dict): raise ValueError('--spec must be an object')
+        res['uncertainty']=s.get('uncertainty',case.get('uncertainty',[]))
+        notes.extend(s.get('exceptions',[]))
+        rebuild(s,args,case,work,out,notes,res)
+    except Exception as exc:
+        notes.append(f'{type(exc).__name__}: {exc}')
+    res['compliance_checks']['elapsed_build_seconds']=round(time.monotonic()-start,3)
+    fill(res,case if isinstance(case,dict) else {},s if isinstance(s,dict) else {},notes)
+    save(out/'result.json',res)
+    save(work/'run_log.json',{'case_id':res['case_id'],'status':res['status'],'notes':res['partial_notes'],
+                               'checks':res['compliance_checks']})
+    print(json.dumps({'result':str(out/'result.json'),'status':res['status'],'notes':res['partial_notes'],
+                      'svg_sha256':res['compliance_checks'].get('svg_sha256'),'artifacts':res['artifacts']},ensure_ascii=False))
+    return int(res['status']!='ok')
 
-
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--input',default='/input')
+    ap.add_argument('--output',default='/app/output')
+    ap.add_argument('--work',default='/app/work')
+    ap.add_argument('--inspect',action='store_true')
+    for k in ('spec','source-svg','edits','before','review','svg-name','png-name','pdf-name'): ap.add_argument('--'+k)
+    for k in ('dpi','width-px'): ap.add_argument('--'+k,type=int)
+    sys.exit(run(ap.parse_args()))

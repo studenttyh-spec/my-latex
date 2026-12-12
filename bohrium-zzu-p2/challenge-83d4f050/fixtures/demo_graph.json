@@ -1,44 +1,209 @@
 {
-  "title": "Demo: generic growth-factor signalling (textbook style)",
-  "subtitle": "Synthetic, non-sensitive teaching schematic - generic entities, not a specific organism or disease",
-  "description": "A safe generic textbook-style pathway demo: extracellular ligand, membrane receptor, cytoplasmic cascade, transcription factor, nuclear target gene, response and a negative regulator. All names and sources are invented for testing only; no pathogen, toxin or operational content.",
-  "kind": "biological_mechanism_pathway",
-  "require_evidence": true,
-  "margin": 28,
+  "title": "Two branches of a receptor response",
+  "subtitle": "Synthetic teaching example     /     Signal transfer, feedback and a change of location",
+  "groups": [
+    {
+      "id": "EXT",
+      "label": "Outside",
+      "evidence": "S1"
+    },
+    {
+      "id": "PM",
+      "label": "Plasma membrane",
+      "type": "membrane",
+      "evidence": "S1"
+    },
+    {
+      "id": "CY",
+      "label": "Cytosol",
+      "evidence": [
+        "S2",
+        "S3",
+        "S4"
+      ]
+    },
+    {
+      "id": "NU",
+      "label": "Nucleus",
+      "evidence": "S5"
+    }
+  ],
   "nodes": [
-    {"id": "LIG", "label": "Growth factor (ligand)", "type": "protein", "evidence": "S1", "pos": [220, 100, 230, 46]},
-    {"id": "RTK", "label": "Receptor tyrosine kinase (RTK)", "type": "protein", "evidence": "S1", "pos": [220, 200, 230, 46]},
-    {"id": "CASCADE", "label": "Kinase cascade", "type": "protein", "evidence": "S1", "pos": [220, 300, 230, 46]},
-    {"id": "TF", "label": "Transcription factor (TF)", "type": "protein", "evidence": "S2", "pos": [470, 300, 230, 46]},
-    {"id": "RESP", "label": "Cellular response", "type": "result", "evidence": "S2", "pos": [740, 300, 230, 46]},
-    {"id": "NEG", "label": "Negative regulator", "type": "protein", "evidence": "S2", "pos": [470, 395, 230, 46]},
-    {"id": "GENE", "label": "Target gene transcription", "type": "gene", "evidence": "S2", "pos": [740, 505, 230, 46]}
+    {
+      "id": "L",
+      "label": "Signal L",
+      "type": "ligand",
+      "compartment": "EXT",
+      "col": 1,
+      "evidence": "S1"
+    },
+    {
+      "id": "R",
+      "label": "Receptor R",
+      "type": "protein",
+      "compartment": "PM",
+      "col": 1,
+      "evidence": "S1"
+    },
+    {
+      "id": "B",
+      "label": "Regulator B",
+      "type": "protein",
+      "compartment": "CY",
+      "col": 0,
+      "evidence": "S3"
+    },
+    {
+      "id": "K",
+      "label": "Kinase K",
+      "type": "protein",
+      "compartment": "CY",
+      "col": 1,
+      "evidence": "S2"
+    },
+    {
+      "id": "Fc",
+      "label": "Factor F",
+      "type": "protein",
+      "compartment": "CY",
+      "col": 2,
+      "evidence": "S3",
+      "identity": "F"
+    },
+    {
+      "id": "Fn",
+      "label": "Factor F",
+      "type": "protein",
+      "compartment": "NU",
+      "col": 2,
+      "evidence": "S5",
+      "identity": "F"
+    },
+    {
+      "id": "G",
+      "label": "Gene G",
+      "type": "gene",
+      "compartment": "NU",
+      "col": 1,
+      "evidence": [
+        "S5",
+        "S6"
+      ],
+      "encoding": "up",
+      "value_label": "High  ·  B vs A"
+    }
   ],
   "edges": [
-    {"id": "E1", "from": "LIG", "to": "RTK", "rel": "binding", "label": "binds", "evidence": "S1"},
-    {"id": "E2", "from": "RTK", "to": "CASCADE", "rel": "activation", "label": "activates", "evidence": "S1"},
-    {"id": "E3", "from": "CASCADE", "to": "TF", "rel": "activation", "label": "activates", "evidence": "S1"},
-    {"id": "E4", "from": "TF", "to": "GENE", "rel": "transport", "label": "nuclear translocation", "evidence": "S2"},
-    {"id": "E5", "from": "GENE", "to": "RESP", "rel": "causal", "label": "expression drives", "evidence": "S2"},
-    {"id": "E6", "from": "RESP", "to": "NEG", "rel": "activation", "label": "induces", "evidence": "S2"},
-    {"id": "E7", "from": "NEG", "to": "RTK", "rel": "inhibition", "label": "attenuates (negative feedback)", "evidence": "S2"}
+    {
+      "id": "b",
+      "from": "L",
+      "to": "R",
+      "rel": "binding",
+      "evidence": "S1"
+    },
+    {
+      "id": "a",
+      "from": "R",
+      "to": "K",
+      "rel": "activation",
+      "evidence": "S2"
+    },
+    {
+      "id": "c",
+      "from": "K",
+      "to": "Fc",
+      "rel": "modification",
+      "evidence": "S3",
+      "label": "phosphorylates"
+    },
+    {
+      "id": "d",
+      "from": "K",
+      "to": "B",
+      "rel": "activation",
+      "evidence": "S3"
+    },
+    {
+      "id": "e",
+      "from": "B",
+      "to": "R",
+      "rel": "inhibition",
+      "evidence": "S4",
+      "label": "feedback",
+      "feedback": true
+    },
+    {
+      "id": "f",
+      "from": "B",
+      "to": "Fc",
+      "rel": "association",
+      "evidence": "S4",
+      "uncertain": true
+    },
+    {
+      "id": "g",
+      "from": "Fc",
+      "to": "Fn",
+      "rel": "transport",
+      "evidence": "S5"
+    },
+    {
+      "id": "h",
+      "from": "Fn",
+      "to": "G",
+      "rel": "activation",
+      "evidence": "S5",
+      "label": "transcription"
+    }
   ],
-  "groups": [
-    {"id": "EXT", "label": "Extracellular space", "nodes": ["LIG"], "rect": [150, 80, 860, 85], "fill": "#f8fafc"},
-    {"id": "MEM", "label": "Plasma membrane", "nodes": ["RTK"], "rect": [150, 175, 860, 80], "fill": "#f1f5f9"},
-    {"id": "CYT", "label": "Cytoplasm", "nodes": ["CASCADE", "TF", "RESP", "NEG"], "rect": [150, 270, 860, 190], "fill": "#fbfdff"},
-    {"id": "NUC", "label": "Nucleus", "nodes": ["GENE"], "rect": [150, 480, 860, 95], "fill": "#f7f7ff"}
-  ],
-  "legend": [
-    {"rel": "binding", "text": "binding"},
-    {"rel": "activation", "text": "activation"},
-    {"rel": "inhibition", "text": "inhibition"},
-    {"rel": "transport", "text": "transport / translocation"},
-    {"rel": "causal", "text": "causal (expression -> response)"}
+  "encodings": [
+    {
+      "id": "up",
+      "label": "High in B vs A",
+      "fill": "#BFEBE0",
+      "evidence": "S6"
+    }
   ],
   "citations": [
-    {"id": "S1", "text": "Synthetic demo source 1 (generic textbook-style, invented)"},
-    {"id": "S2", "text": "Synthetic demo source 2 (generic textbook-style, invented)"}
+    {
+      "id": "S1",
+      "file": "source.txt",
+      "locator": "line 2",
+      "quote": "A soluble signal L binds"
+    },
+    {
+      "id": "S2",
+      "file": "source.txt",
+      "locator": "line 3",
+      "quote": "Membrane R activates"
+    },
+    {
+      "id": "S3",
+      "file": "source.txt",
+      "locator": "line 4",
+      "quote": "K modifies cytosolic"
+    },
+    {
+      "id": "S4",
+      "file": "source.txt",
+      "locator": "line 5",
+      "quote": "B inhibits R"
+    },
+    {
+      "id": "S5",
+      "file": "source.txt",
+      "locator": "line 6",
+      "quote": "The same F moves"
+    },
+    {
+      "id": "S6",
+      "file": "source.txt",
+      "locator": "line 7",
+      "quote": "The annotated readout"
+    }
   ],
-  "sources": ["fixtures/demo_graph.json (synthetic, non-sensitive)"]
+  "caption": "F is shown in two locations. The dashed association has no assigned direction.",
+  "uncertainty": [
+    "B–F association is tentative (S4). No numeric scale was supplied."
+  ]
 }

@@ -1,0 +1,7 @@
+Synthetic teaching example. The names, labels and observations are fictional.
+A soluble signal L binds the membrane receptor R.
+Membrane R activates the cytosolic kinase K.
+K modifies cytosolic factor F by phosphorylation. A separate branch from K activates cytosolic regulator B.
+B inhibits R in a feedback loop. An association of B with F is tentative and has no assigned direction.
+The same F moves from cytosol into the nucleus. Nuclear F promotes transcription of gene G.
+The annotated readout of G is high in condition B relative to condition A. There is no numeric scale.

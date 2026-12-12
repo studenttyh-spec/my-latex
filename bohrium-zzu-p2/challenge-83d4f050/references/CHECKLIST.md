@@ -1,31 +1,35 @@
-# Review checklist - biological mechanism / pathway (non-sensitive)
+# 机制图检查表
 
-## Scope / safety
-- [ ] Content is standard, established, non-pathogen and non-hazardous.
-- [ ] Refused or omitted any pathogen/virulence/toxin/operational-risk content,
-      with the reason recorded as `partial`.
+## 用原始证据约束画面
 
-## Entities
-- [ ] Gene vs protein vs complex vs compartment not mixed; species/prefix kept.
-- [ ] Every entity traces to the source or a standard nomenclature; no invented
-      gene/protein name, fold-change or concentration.
+| 原文信息 | 应怎样落图 | 应排除的误读 |
+|---|---|---|
+| 同名基因和蛋白、家族和成员 | 独立 ID 与 type，保留物种和原符号，标签必要时加状态 | 别名归一不能合并不同实体 |
+| 复合物、招募、相互结合 | 复合物用 complex 和 members。招募可用指向明确状态的有向关系并标明动词，直接结合用双圆端 | 共定位、共表达或同一复合体不等于直接结合 |
+| 变化或修饰 | 原因端连向受影响者。激活实心箭头，抑制 T，修饰菱形落在受体侧并标具体变化 | 不把统计关联、敲低后的表型自动解释为直接作用 |
+| 转运或跨膜 | 跨膜受体贴合膜带，转运用空心箭头连接同一物质的起止状态 | 胞质因子进入细胞核与启动转录是两个事件 |
+| 时间、对照、剂量或多个条件 | 不兼容的条件分区呈现，标清单位、参照组、方向和时间；用原始标识追溯 | 不同条件下的边不能拼成一条已证实的级联 |
+| 推测、互相矛盾、缺失方向 | 虚线标注推测；无方向用 association 或 unknown；记录未画项和理由 | 无显著性不能画成抑制；没有观察不能填零 |
 
-## Interactions and direction
-- [ ] Every edge has a typed `rel` (activation / inhibition / binding /
-      modification / transport / causal / feedback) consistent with the wording.
-- [ ] Upstream -> downstream direction is correct; feedback is distinct.
-- [ ] Inhibition uses the T-bar glyph, not an activation arrow.
-- [ ] Branches and feedback loops present in the source are represented.
+每个起点、终点、关系、区室及读数都要有出处。关联引注可写 `"evidence":["S1","S2"]`。引用有长定位用 `short` 在图下显示精简图号。PDF 的 `page` 指物理页，印刷页号另写进 locator。字符串命中只说明找到原文，不能替代判断主语、正负号或限定词。观察型出处必须实际看过图。按图面逐项检查并把工单中每个要求映射到文件及 ID。
 
-## Compartments / layout
-- [ ] Extracellular / membrane / cytoplasm / nucleus placement is correct
-      (receptor on the membrane band, not inside the cytoplasm).
-- [ ] No clipped label or node overlap; reading order is clear.
+## 布局和可复用编码
 
-## Legend / export / editability
-- [ ] Legend covers every interaction type and matches glyphs.
-- [ ] SVG text is real `<text>`/`<tspan>`; layers and ids are stable.
-- [ ] Selective edit changes only targeted ids and preserves the rest.
-- [ ] PNG/PDF preview rendered from the same SVG was inspected.
-- [ ] `result.json` keeps all `output_contract` keys + `case_id`, honest status,
-      uncertainty and change record.
+- 无空间约束时默认沿调控深度排列。反馈边加 `feedback:true`，指定正负关系。多条边需要错开时优先改变节点 col、row，列以 0 为起点。可用 `node_width` 加宽全图。手工指定节点 `pos:[x,y,w,h]`，区室 `rect:[x,y,w,h]` 时一起调整，给顶栏和区室名留位置。连线若指定 `route:[[x,y],...]`，端点须接触相应边框，拐点正交，末段至少留 14 单位。检查 geometry 里的 omitted_edges 与真实端点。
+- 节点文字是独立 text，可改 `font`、`font_size` 或 `tag`。换行后要目视检查每一行。按最终出版尺寸折算字号，过密优先拆面板、精简冗余字或增大物理尺寸。需要固定版心设顶层 `width_mm`，PNG 用 `dpi` 或精确 `width_px`。指定像素宽会改变实际等效 dpi，核查两者是否兼容。
+- 默认底色和边框仅分隔空间，类型以文字标示。只在材料支持时才额外编码数据。顶层 `encodings` 每项含 id、label、evidence 和浅色 `fill` 或数值 `width`（1–5）。节点或边用 `encoding` 引用该 id。节点的 `value_label` 可写原始值和单位。类别名、色块或线宽与图例来自同表。连续尺度另用脚本实现明确的函数、上下限、单位、缺失值和图例，保存每个值到颜色的映射。不得擅自分箱。
+- `source-map.json` 保留底稿。不要用图上的简写覆盖全名、归一化依据、物种、数据来源行、变化方向或置信度。必要时保留额外的 TSV。若自动图例语言与工单不符，复制脚本到工作区修改显示文字并复核。
+
+## 原图编辑
+
+先运行 --inspect 读 inventory.json 和原始图层。只用可信输入。检查目标的真实 id、上下文和坐标、样式继承、相邻 tspan、marker 与引用对象。用工单要求的最终状态填写 spec.json，已有 SVG 的证据表用 elements 数组，每项 id 是原图中的精确 ID。例如
+
+```json
+{"elements":[{"id":"label-a","label":"A (bound)","evidence":"S1"}],
+ "citations":[{"id":"S1","file":"task.md","locator":"revision 1","quote":"A (bound)"}],
+ "revision_note":"Revise the state label only."}
+```
+
+edits.json 为有序数组，例如 `[{"id":"label-a","text":"A (bound)"},{"id":"line-a","attrs":{"stroke-width":"2.5"}}]`。每行一个动作。仅改标签就定位到具有唯一 ID 的叶级 text 或 tspan，避免重置其它行。使用 remove:true 前核对完整组件；工具自己创建的 edge-编号可连同端点和标签一起移除。外部图的独立端点和标签需逐个定位，缺少 ID、重复 ID、连线归属不清或没有把握时先保留原件，再根据 XML 上下文做精确的局部补丁，未解决就记录 partial。不要删掉未知元素。对没有 ID 的源图可在工作副本中仅给目标加 ID，保留未动的原图和实际差异证据。
+
+原文件始终只读。核对 before.svg、change_record 和原件摘要。确认 title、元数据、图例、content_map 与最终画面一致。若修订改变了科学关系，应同时修订相关图例和映射，不能只换线色。对于自行定制的成图，可导入 proof.export(svg,png,pdf,dpi=300) 取得同一套实测报告，按原合同完成人工核验与结果记录。

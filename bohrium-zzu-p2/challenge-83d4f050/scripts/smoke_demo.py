@@ -1,54 +1,35 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""smoke_demo.py - offline synthetic demo for this package only.
+"""Reproducible synthetic example only. Writes to a caller-owned directory."""
+from pathlib import Path
+import argparse, subprocess, sys, shutil, json
+from xml.etree import ElementTree as ET
+from records import load, save
 
-Renders the bundled non-sensitive textbook-style pathway fixture (generic,
-invented growth-factor signalling; no pathogen, toxin or operational procedure)
-and writes demo.svg/demo.png/demo.pdf + demo_report.json to --out.
-"""
-import argparse
-import json
-import os
-import sys
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--out',type=Path,required=True)
+    ap.add_argument('--dpi',type=int,default=192)
+    a=ap.parse_args()
+    base=a.out.resolve()
+    src=base/'input'
+    src.mkdir(parents=True,exist_ok=True)
+    here=Path(__file__).resolve().parent
+    fixture=here.parent/'fixtures'
+    shutil.copyfile(fixture/'source.txt',src/'source.txt')
+    fields='case_id status editable_source export_artifact content_map compliance_checks exceptions'.split()
+    save(src/'case.json',{'case_id':'SYNTHETIC-EXAMPLE','output_contract':fields})
+    (src/'task.md').write_text('Illustrate the supplied synthetic text. Include every supported relation and its scope.',encoding='utf8')
+    args=[sys.executable,'-B',str(here/'run_case.py'),'--input',str(src),'--spec',str(fixture/'demo_graph.json'),
+          '--output',str(base/'out'),'--work',str(base/'work'),'--dpi',str(a.dpi)]
+    proc=subprocess.run(args)
+    r=load(base/'out'/'result.json')
+    if proc.returncode: raise SystemExit('See result.json partial_notes for specific issues.')
+    assert all(k in r and r[k] is not None for k in fields)
+    assert len(r['sources'])==6 and all(c['check'].startswith('anchor match') for c in r['sources'])
+    root=ET.parse(r['editable_source']).getroot()
+    ids={el.get('id') for el in root.iter()}
+    assert all('edge-'+e['id'] in ids for e in r['content_map']['edges'])
+    assert len(r['content_map']['nodes'])==7 and len(r['content_map']['edges'])==8
+    assert r['compliance_checks']['edit_probe']['verified']
+    print('Synthetic example verified. Inspect the files in',base/'out')
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import drawkit  # noqa: E402
-
-TOPIC = "biological_mechanism_pathway"
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="_smoke_demo")
-    ap.add_argument("--dpi", type=int, default=200)
-    args = ap.parse_args(argv)
-    fixture = os.path.join(HERE, "..", "fixtures", "demo_graph.json")
-    with open(fixture, "r", encoding="utf-8") as f:
-        spec = json.load(f)
-    os.makedirs(args.out, exist_ok=True)
-    rep = drawkit.validate(spec)
-    svg, info = drawkit.render_svg(spec)
-    svg_path = os.path.join(args.out, "demo.svg")
-    drawkit._write(svg_path, svg)
-    exports = drawkit.export_svg(svg_path, os.path.join(args.out, "demo.png"),
-                                 os.path.join(args.out, "demo.pdf"), dpi=args.dpi)
-    status, notes = "ok", []
-    if not rep["ok"]:
-        status = "partial"
-        notes.append("validation errors: %d" % rep["errors"])
-    if not exports.get("png") or not exports.get("pdf"):
-        status = "partial"
-        notes.append("preview export unavailable (see exports.notes)")
-    report = {"topic": TOPIC, "fixture": os.path.relpath(fixture, HERE),
-              "synthetic": True, "status": status, "validation": rep,
-              "info": info, "exports": exports, "notes": notes,
-              "files": sorted(os.listdir(args.out))}
-    drawkit._write(os.path.join(args.out, "demo_report.json"),
-                   json.dumps(report, ensure_ascii=False, indent=2))
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if status == "ok" else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__=='__main__': main()
