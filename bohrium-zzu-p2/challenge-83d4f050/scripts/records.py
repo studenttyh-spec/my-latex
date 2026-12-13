@@ -103,7 +103,12 @@ def evidence(root,s,notes):
 def contract_fields(case):
     val=case.get('output_contract',{})
     if isinstance(val,dict):
-        if isinstance(val.get('properties'),dict): return val['properties']
+        if isinstance(val.get('properties'),dict):
+            fields=dict(val['properties'])
+            if isinstance(val.get('required'),list):
+                for name in val['required']:
+                    if isinstance(name,str):fields.setdefault(name,None)
+            return fields
         if isinstance(val.get('fields'),(dict,list)) and len(val)<=3: return contract_fields({'output_contract':val['fields']})
         if isinstance(val.get('required'),list) and len(val)==1: val=val['required']
         else: return val
@@ -123,18 +128,48 @@ def artifact_name(ext,explicit,fields):
         name=Path(values[0]).name if values else ('diagram' if ext=='svg' else 'preview')+'.'+ext
     if not re.fullmatch(r'[\w .-]+\.'+ext,name,re.I) or name.startswith('.'): raise ValueError('give a plain output basename for '+ext)
     return name
+def typed(v,rule,path,notes):
+    """Validate the explicit structural subset. Descriptions remain instructions for the reader."""
+    if isinstance(rule,str):rule={'type':rule}
+    if not isinstance(rule,dict):return
+    kinds={'string':isinstance(v,str),'array':isinstance(v,list),'object':isinstance(v,dict),'number':type(v) in (float,int),
+           'integer':type(v) is int,'boolean':type(v) is bool,'null':v is None,'list':isinstance(v,list),'dict':isinstance(v,dict)}
+    expected=rule.get('type')
+    options=expected if isinstance(expected,list) else [expected]
+    if options and all(isinstance(k,str) and k in kinds for k in options) and not any(kinds[k] for k in options):
+        notes.append(path+' expected '+str(expected));return
+    if isinstance(rule.get('enum'),list) and v not in rule['enum']:notes.append(path+' outside allowed values')
+    if 'const' in rule and v!=rule['const']:notes.append(path+' does not match const')
+    if isinstance(v,dict):
+        if isinstance(rule.get('required'),list):
+            for field in rule['required']:
+                if isinstance(field,str) and field not in v:notes.append(path+' missing '+field)
+        for key,child in (rule.get('properties') or {}).items():
+            if key in v:typed(v[key],child,path+'.'+key,notes)
+    if isinstance(v,list):
+        if len(v)<rule.get('minItems',0):notes.append(path+' has too few items')
+        if isinstance(rule.get('items'),dict):
+            for i,q in enumerate(v):typed(q,rule['items'],path+'['+str(i)+']',notes)
+
 def fill(result,case,s,notes):
     fields=contract_fields(case)
     aliases={'source_svg':'editable_source','svg':'editable_source','preview_png':'export_png','png':'export_png','pdf':'export_pdf',
              'preview_pdf':'export_pdf','evidence_sources':'sources','change_log':'change_record','edit_record':'change_record',
              'checks':'compliance_checks','uncertainties':'uncertainty','exports':'export_artifact'}
-    for key in fields:
-        if key in s.get('contract_values',{}) and key not in ('case_id','status'):
-            result[key]=s['contract_values'][key]
-        if key not in result: result[key]=result.get(aliases.get(key,''))
+    extra=s.get('contract_values') or {}
+    if not isinstance(extra,dict):extra={};notes.append('contract_values must be an object')
+    result['status']='partial' if notes else 'ok'
+    for key,rule in fields.items():
+        if key not in result and key in aliases:result[key]=result.get(aliases[key])
+        if key in extra and key in result and extra[key]!=result[key]:
+            notes.append('cannot replace observed field '+key)
+        if key not in result: result[key]=extra.get(key)
         if result[key] is None or result[key]=='': notes.append('unfilled contract field: '+key)
+        else:
+            try:typed(result[key],rule,key,notes)
+            except (ValueError,TypeError,AttributeError):notes.append('inspect contract structure: '+key)
     result['contract_keys_present']=list(fields)
     result['status']='partial' if notes else 'ok'
-    result['partial_notes']=list(dict.fromkeys(notes))
-    if 'exceptions' not in s.get('contract_values',{}): result['exceptions']=result['partial_notes']
+    result['partial_notes']=list(dict.fromkeys(map(str,notes)))
+    result['exceptions']=result['partial_notes']
     return result

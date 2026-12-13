@@ -19,7 +19,8 @@ def main():
     save(src/'case.json',{'case_id':'SYNTHETIC-EXAMPLE','output_contract':fields})
     (src/'task.md').write_text('Illustrate the supplied synthetic text. Include every supported relation and its scope.',encoding='utf8')
     args=[sys.executable,'-B',str(here/'run_case.py'),'--input',str(src),'--spec',str(fixture/'demo_graph.json'),
-          '--output',str(base/'out'),'--work',str(base/'work'),'--dpi',str(a.dpi)]
+          '--output',str(base/'out'),'--work',str(base/'work'),'--dpi',str(a.dpi),
+          '--claims',str(fixture/'demo_claims.json')]
     proc=subprocess.run(args)
     r=load(base/'out'/'result.json')
     if proc.returncode: raise SystemExit('See result.json partial_notes for specific issues.')
@@ -30,6 +31,11 @@ def main():
     assert all('edge-'+e['id'] in ids for e in r['content_map']['edges'])
     assert len(r['content_map']['nodes'])==7 and len(r['content_map']['edges'])==8
     assert r['compliance_checks']['edit_probe']['verified']
+    proof=load(base/'out'/'semantic-audit.json')
+    assert len(proof['requirements'])==8 and not proof['issues']
+    assert proof['observed']['edge-e']['terminals']==['inhibit']
+    assert proof['observed']['edge-b']['terminals']==['circle','circle']
+    assert set(proof['by_source']['S6'])=={'node-G','key-encoding-up'}
     print('Synthetic example verified. Inspect the files in',base/'out')
 
 if __name__=='__main__': main()

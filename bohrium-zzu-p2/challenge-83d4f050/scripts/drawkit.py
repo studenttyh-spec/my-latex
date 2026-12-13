@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 from urllib.parse import quote
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 def esc(v):
     return escape(str(v), {'"': "&quot;", "'": "&apos;"})
@@ -75,7 +75,10 @@ def _terminal(kind, color, line):
     elif kind == "openarrow":
         glyph = '<path d="M-10 -4 L0 0 L-10 4" fill="none" stroke="%s" stroke-width="1.5"/>' % color
     elif kind == "inhibit":
-        glyph = '<path d="M-2 -6 L-2 6" stroke="%s" stroke-width="2.2"/>' % color
+        # Leave a small printed gap between the inhibition symbol and the target border.
+        transform='translate(%.1f %.1f) rotate(%.1f)' % (x,y,degrees)
+        return (f'<g class="terminal-gap" transform="{transform}"><path d="M-5 -10 L-5 10 M-5 0 L0 0" stroke="#FFFFFF" stroke-width="5" fill="none"/></g>'
+                f'<g class="edge-terminal" transform="{transform}"><path d="M-9 0 L-5 0 M-5 -8 L-5 8" stroke="{color}" fill="none" stroke-width="2.8"/></g>')
     elif kind == "circle":
         glyph = '<circle cx="-4" cy="0" r="3.3" fill="white" stroke="%s" stroke-width="1.6"/>' % color
     elif kind == "diamond":

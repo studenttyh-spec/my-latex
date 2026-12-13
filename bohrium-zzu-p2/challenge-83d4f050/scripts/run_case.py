@@ -6,6 +6,7 @@ from drawkit import edit_svg, discover_ids, VERSION
 from records import load, save, digest, inspect, evidence, contract_fields, artifact_name, fill
 from figure import render
 import proof
+from inspect_svg import audit
 
 def edits_for(raw,changes,notes):
     if isinstance(changes,dict): changes=changes['edits']
@@ -95,6 +96,19 @@ def rebuild(s,args,case,work,out,notes,res):
             key=item['svg_id']
             if key not in ids: notes.append('mapped element absent: '+key)
     if 'geometry' in checks: content['legend']=checks['geometry']['legend']
+    try:
+        qa=audit(target,s,content,sources,checks.get('geometry'),original if args.source_svg else None,
+                 report if args.source_svg else None,args.claims)
+        save(out/'semantic-audit.json',qa)
+        art['semantic_audit']='semantic-audit.json'
+        checks['readback']=dict(status=qa['status'],indexed=len(qa['by_element']),issues=qa['issues'],
+                                requirements=len(qa.get('requirements',[])),scope=qa['scope'])
+        if args.claims:
+            save(out/'claims.json',load(args.claims))
+            art['claims']='claims.json'
+        notes.extend(qa['issues'])
+    except Exception as e:
+        notes.append('final SVG review incomplete: '+str(e))
     if not args.source_svg and not args.edits:
         # Real, reversible label edit on a disposable copy; never mutate the original.
         key='text-'+s['nodes'][0]['id']
@@ -125,15 +139,47 @@ def rebuild(s,args,case,work,out,notes,res):
             if absent:
                 output['notes'].append('Check text extraction order and substituted glyphs against PNG and PDF.')
             if '\ufffd' in found: notes.append('PDF replacement characters: verify font coverage')
-    if args.review:
-        review=load(args.review)
-        if review.get('svg_sha256')!=checks['svg_sha256']:
-            notes.append('review belongs to another SVG; repeat visual inspection')
-        else:
-            checks['visual_review']=review
-            notes.extend(review.get('unresolved',[]))
-    else: checks['visual_review']='automatic raster checks only; inspect actual labels, directions and clipping'
+    checks['visual_review']='automatic raster checks only; inspect actual labels, directions and clipping'
+    checks['reviewed_files']={p.name:digest(p) for p in list(paths.values())+[out/n for n in
+                                 ('source-map.json','semantic-audit.json','before.svg','claims.json')
+                                 if n in art.values()] if p.is_file()}
+    if args.review: apply_review(args.review,checks,notes)
     res['summary']=s.get('summary') or s.get('caption') or s.get('title') or 'See content_map and change_record'
+
+def apply_review(path,checks,notes):
+    review=load(path)
+    if review.get('svg_sha256')!=checks.get('svg_sha256') or not review.get('svg_sha256'):
+        notes.append('review belongs to another SVG; repeat visual inspection')
+        return
+    if not isinstance(review.get('unresolved'),list) or not any(v for k,v in review.items() if k not in ('svg_sha256','unresolved')):
+        notes.append('review needs actual observations and an unresolved array')
+        return
+    checks['visual_review']=review
+    notes.extend(str(x) for x in review['unresolved'])
+
+def finalize(args,src,out,work):
+    """Attach observed findings only if the exact material and all exports still match."""
+    res=load(out/'result.json')
+    checks=res['compliance_checks']
+    notes=list(res.get('partial_notes',[]))
+    try:
+        if not args.review: raise ValueError('provide --review after inspecting PNG and PDF')
+        files=checks.get('reviewed_files',{})
+        if not files:raise ValueError('rebuild before review')
+        for folder,table in ((out,files),(src,checks.get('input_sha256',{})),
+                             (src,{c['file']:c.get('sha256') for c in res['sources']})):
+            for name,hashcode in table.items():
+                path=(folder/name).resolve()
+                if folder.resolve() not in path.parents or not path.is_file() or digest(path)!=hashcode:
+                    raise ValueError('changed or missing file '+name+', rebuild before reviewing')
+        apply_review(args.review,checks,notes)
+    except Exception as exc:notes.append(str(exc))
+    res['status']='partial' if notes else 'ok'
+    res['partial_notes']=res['exceptions']=list(dict.fromkeys(notes))
+    save(out/'result.json',res)
+    save(work/'run_log.json',dict(case_id=res['case_id'],status=res['status'],notes=notes,checks=checks))
+    print(json.dumps(dict(status=res['status'],notes=notes,files_checked=len(checks.get('reviewed_files',{}))),ensure_ascii=False))
+    return int(bool(notes))
 
 def run(args):
     start=time.monotonic()
@@ -142,6 +188,7 @@ def run(args):
         raise ValueError('choose output outside input')
     out.mkdir(parents=True,exist_ok=True)
     work.mkdir(parents=True,exist_ok=True)
+    if args.finalize:return finalize(args,src,out,work)
     if args.inspect:
         print(json.dumps(inspect(src,work),ensure_ascii=False,indent=1))
         return 0
@@ -179,6 +226,8 @@ if __name__=='__main__':
     ap.add_argument('--output',default='/app/output')
     ap.add_argument('--work',default='/app/work')
     ap.add_argument('--inspect',action='store_true')
+    ap.add_argument('--finalize',action='store_true')
+    ap.add_argument('--claims')
     for k in ('spec','source-svg','edits','before','review','svg-name','png-name','pdf-name'): ap.add_argument('--'+k)
     for k in ('dpi','width-px'): ap.add_argument('--'+k,type=int)
     sys.exit(run(ap.parse_args()))

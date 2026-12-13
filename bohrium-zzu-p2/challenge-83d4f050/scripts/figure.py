@@ -90,24 +90,38 @@ def render(s,notes):
         if e['rel']=='modification' and not e.get('label'): notes.append(e['id']+': specify modification if known')
     colors=palette(s)
     W,H,boxes,tags=plan(s,notes)
+    for e in edges:
+        if e['rel']!='transport': continue
+        a,b=(idx[e[k]] for k in ('from','to'))
+        if not (a.get('identity') and b.get('identity')) and (a['label']!=b['label'] or a['type']!=b['type'] or a.get('identity')!=b.get('identity')):
+            notes.append(e['id']+': verify transported identity across states')
+        first=a.get('_lane') or a.get('location')
+        last=b.get('_lane') or b.get('location')
+        if a is b or not first or not last or first==last:
+            if a is b or not (e.get('origin') and e.get('destination') and e['origin']!=e['destination'] and e.get('location_basis')):
+                notes.append(e['id']+': specify distinct sourced origin and destination')
     paths,labels=connectors(edges,boxes,tags,W,H,notes)
     shown=[e for e in edges if e['id'] in paths]
     symbols={e['rel']:e for e in shown}
-    key=[(r,STYLE[r][2]) for r in symbols]
-    if any(e.get('uncertain') and e['rel']!='unknown' for e in shown): key.append(('_dash','tentative'))
+    names=s.get('legend_labels',{})
+    key=[(r,names.get(r,STYLE[r][2])) for r in symbols]
+    if any(e.get('uncertain') and e['rel']!='unknown' for e in shown): key.append(('_dash',names.get('_dash','tentative')))
     key.extend((c,c['label']) for c in colors)
     legend=[]
     x=36;y=H+39
     for code,label in key:
         advance=91+est_width(label,14)
         if x+advance>W and x>36: x=36;y+=35
+        name='encoding-'+str(code['id']) if isinstance(code,dict) else 'rel-'+code
+        legend.append(f'<g id="key-{esc(name)}">')
         if isinstance(code,dict):
             if 'fill' in code: legend.append(box((x,y-7,x+35,y+7),code['fill'],'#537087'))
             else: legend.append(f'<path d="M{x} {y}h39" stroke="{INK}" stroke-width="{float(code["width"])}"/>')
         elif code=='_dash':
             legend.append(glyph({'rel':'association','uncertain':True},[(x,y),(x+42,y)]))
         else: legend.append(glyph({'rel':code},[(x,y),(x+42,y)]))
-        legend.append(txt(x+52,y+5,label))
+        legend.append(txt(x+52,y+5,label,eid='keytext-'+name))
+        legend.append('</g>')
         if x+advance-30>W: notes.append('shorten encoding legend text')
         x+=advance
     bottom=y+28

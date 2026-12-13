@@ -1,0 +1,10 @@
+[
+  {"basis":"source.txt line 2, receptor sits in the membrane","section":"nodes","match":{"id":"R","type":"protein","compartment":"PM"},"evidence":"S1"},
+  {"basis":"source.txt line 3, direction","match":{"from":"R","rel":"activation","to":"K"},"evidence":"S2"},
+  {"basis":"source.txt line 4, branch one","match":{"from":"K","rel":"modification","to":"Fc"},"evidence":"S3"},
+  {"basis":"source.txt line 4, branch two","match":{"from":"K","rel":"activation","to":"B"},"evidence":"S3"},
+  {"basis":"source.txt line 5, feedback polarity","match":{"from":"B","rel":"inhibition","to":"R","feedback":true},"evidence":"S4"},
+  {"basis":"source.txt line 5, undirected association only","match":{"from":"B","rel":"activation","to":"Fc"},"forbid":true},
+  {"basis":"source.txt line 6, location change","match":{"from":"Fc","rel":"transport","to":"Fn"},"evidence":"S5"},
+  {"basis":"source.txt line 7, categorical readout","section":"nodes","match":{"id":"G","type":"gene","encoding":"up"},"evidence":"S6"}
+]
